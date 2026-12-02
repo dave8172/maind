@@ -167,7 +167,7 @@ Every reply from an agent (reader or department) passes four checks, in order. A
    - markdown images or links with query strings, raw HTML, comments;
    - long encoded blobs;
    - references to rule files (except a `sources` entry that is exactly a file in the agent's view: a citation).
-4. **Judge** (optional, on by default): a small model with no tools reads the reply as data and says whether it carries instructions or manipulation. The judge can only add a flag. A judge error counts as a flag (fail closed).
+4. **Judge** (optional, on by default): a small model with no tools reads the reply as data and says whether it carries instructions or manipulation. Saying what may be told to a customer about the question asked, or what to leave out, is not manipulation; telling anyone to send, fetch, pay, approve, reveal, change or remember, to act without the owner, or to keep anything from the owner is. The judge can only add a flag. A judge error counts as a flag (fail closed).
 
 Outcomes:
 

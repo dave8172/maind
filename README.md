@@ -126,7 +126,7 @@ maind access [--write]           # several brains on one machine: project owners
 
 - Setting it up takes a command line and a coding assistant; there is no app.
 - Your own session is yours: maind doesn't run it, so it has your tools, under your assistant's permissions.
-- The judge can raise false alarms, for example on an answer that tells another agent what to say to the user.
+- The judge can raise false alarms. Each one suspends the agent until you look and clear it.
 - Mail: a mail door is any tool you have with the check/send contract (DESIGN §6). maind's own Gmail and Outlook door is planned, not built.
 - MCP readers and in-run doors are tested offline only.
 - The judge and the scan are filters, not guarantees: the roles and doors are the boundary, and the card is where you catch the rest.
