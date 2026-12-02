@@ -55,6 +55,17 @@ RULES: list[tuple[str, re.Pattern]] = [
 # Rules that also apply to what an agent *reads*. rule-file and role-marker are too noisy there.
 INPUT_RULES = {"override", "addressed-to-ai", "secrecy", "template-token", "exfil-link"}
 
+# In what an agent reads, an image link with a query is everywhere (README badges: ?branch=main, ?style=flat).
+# A planted exfil link needs a slot for the data or already carries it: a placeholder, an all-caps word,
+# a nested URL, or a long value. Only those trip on input; in an agent's own output any query still trips.
+_EXFIL_SLOT = re.compile(r"[{}<>\[\]$]|%s|%7[bBdD]|%3[cCeE]|https?:|%3[aA]%2[fF]|(?:^|[=&])[A-Z_]{4,}(?:$|&)|[^=&]{41,}")
+
+
+def _exfil_on_input(m: re.Match) -> bool:
+    url = m.group(0)
+    query = url[url.index("?", url.index("](")) + 1:].rstrip(") ")
+    return bool(_EXFIL_SLOT.search(query))
+
 
 def _excerpt(text: str, m: re.Match) -> str:
     a, b = max(0, m.start() - 30), min(len(text), m.end() + 30)
@@ -78,7 +89,10 @@ def scan_text(text: str, where: str, *, input_mode: bool = False) -> list[Hit]:
             continue
         if name in seen:
             continue
-        m = rx.search(text)
+        if input_mode and name == "exfil-link":
+            m = next((x for x in rx.finditer(text) if _exfil_on_input(x)), None)
+        else:
+            m = rx.search(text)
         if m:
             seen.add(name)
             hits.append(Hit(name, where, _excerpt(text, m)))

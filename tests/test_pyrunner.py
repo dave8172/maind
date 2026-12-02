@@ -169,6 +169,15 @@ def test_budget_stops_the_run_and_counts_the_month(b, monkeypatch):
     assert pyrunner.month_spent(Path(b.state), "other") == 0.0
 
 
+def test_a_failed_run_keeps_what_the_model_said(b):
+    model, calls = script({"answer": 7})  # never a valid reply: output retries run out
+    r = run(b, "mkt", "go", {"type": "human", "words": "go"}, judge_on=False, model=model)
+    assert r["outcome"] == "failed" and "output retries" in r["error"] and "ValidationError" in r["error"]
+    runs = Path(b.state) / "runs"
+    kept = json.loads(next(runs.glob("*/messages.json")).read_text())
+    assert "Input should be a valid string" in json.dumps(kept)  # the validation error the model was shown
+
+
 def test_defender_adds_warnings_never_exposure(b, monkeypatch):
     pytest.importorskip("stackone_defender")
     async def fake_fetch(self, url):

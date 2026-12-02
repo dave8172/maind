@@ -134,7 +134,7 @@ source = "web"
 charter = "agents/scout.md"
 tools = ["Read", "Glob", "Grep", "WebSearch", "WebFetch"]
 model = "haiku"
-runner = "pydantic"     # an API key for this one reader (any provider: model = "openai:gpt-5-mini" works too)
+runner = "pydantic"     # an API key for this one reader (any provider: model = "openai:<model>" works too)
 budget_month_usd = 3.0
 
 [[agent]]

@@ -458,7 +458,8 @@ def execute(b, agent: Agent, prompt: str, task: str, view: Path, run_dir: Path, 
             resume: dict | None = None) -> Outcome:
     """Run the agent once (or resume a paused run). Returns its reply as a plain dict for the shared gate, the
     door calls it paused on, or why there is neither."""
-    from pydantic_ai import ConversationTypeAdapter, DeferredToolRequests
+    from pydantic_ai import ConversationTypeAdapter, DeferredToolRequests, capture_run_messages
+    from pydantic_ai.messages import ModelMessagesTypeAdapter
     from pydantic_ai.usage import UsageLimits
     from pydantic_ai_harness.spend_limits import SpendLimitExceeded
     run_cap = agent.budget_run_usd if run_cap is None else run_cap
@@ -476,21 +477,36 @@ def execute(b, agent: Agent, prompt: str, task: str, view: Path, run_dir: Path, 
     def done(reply, error=None, paused=None):
         return Outcome(reply, round(float(store.run_usd), 6), error, store.run_unpriced, paused)
 
+    seen: list = []
+
     async def go():
+        with capture_run_messages() as msgs:
+            seen.append(msgs)
+            return await _go()
+
+    async def _go():
         if resume:
             conv = ConversationTypeAdapter.validate_python(resume["conversation"])
             run = pa.run(deps=deps, conversation=conv, deferred_tool_results=resume["results"], usage_limits=limits)
         else:
             run = pa.run(task, deps=deps, usage_limits=limits)
         return await asyncio.wait_for(run, agent.timeout)
+    def keep():  # what the model said before the run stopped, for the owner to read
+        if seen and seen[0]:
+            (run_dir / "messages.json").write_bytes(ModelMessagesTypeAdapter.dump_json(seen[0]))
+
     try:
         result = asyncio.run(go())
     except SpendLimitExceeded as e:
+        keep()
         return done(None, f"stopped at the budget: {e}")
     except asyncio.TimeoutError:
+        keep()
         return done(None, f"timed out after {agent.timeout}s")
     except Exception as e:  # noqa: BLE001
-        return done(None, f"{type(e).__name__}: {str(e)[:500]}")
+        keep()
+        cause = f" ({type(e.__cause__).__name__}: {str(e.__cause__)[:300]})" if e.__cause__ else ""
+        return done(None, f"{type(e).__name__}: {str(e)[:500]}{cause}")
     (run_dir / "messages.json").write_bytes(result.all_messages_json())
     if isinstance(result.output, DeferredToolRequests):
         return done(None, paused=_paused(result))
