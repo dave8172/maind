@@ -449,6 +449,22 @@ def test_outside_section_scanned_and_flagged_file_held_back(brain, tmp_path):
     assert "held back by the input scan" in (view / "INDEX.md").read_text()
 
 
+def test_a_held_back_file_is_named_in_the_run_status_and_flag_line(brain, tmp_path, capsys):
+    from maind.cli import main
+    b = _with_mail(brain)
+    fake_claude(tmp_path, {"answer": "triaged"})
+    main(["--brain", str(b.path), "run", "mkt", "--for-human", "triage", "triage the mail"])
+    assert "held back: mail/bad.txt (addressed-to-ai): the agent never saw it" in capsys.readouterr().out
+    main(["--brain", str(b.path), "status"])
+    out = capsys.readouterr().out
+    assert "held back from agents: 1 outside file(s)" in out and str(Path(b.section("mail").root) / "bad.txt") in out
+    main(["--brain", str(b.path), "status", "--brief"])
+    assert "1 outside file(s) held back from agents" in capsys.readouterr().out
+    (Path(b.section("mail").root) / "bad.txt").unlink()  # the owner read it and removed it: no flag left
+    main(["--brain", str(b.path), "status", "--brief"])
+    assert capsys.readouterr().out == ""
+
+
 def test_outside_section_never_loaded_or_owned_by_outside_agent(brain):
     b = _with_mail(brain, "load = true")
     assert any("never loaded" in e for e in manifest.check(b))

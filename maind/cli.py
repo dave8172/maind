@@ -39,6 +39,8 @@ def _print_report(r: dict) -> None:
     if r.get("cost_usd") is not None:
         head += f" · ${r['cost_usd']:.4f}" + (f" + judge ${r['judge_cost_usd']:.4f}" if r.get("judge_cost_usd") else "")
     print(head)
+    for h in (r.get("view") or {}).get("held", []):
+        print(f"held back: {h['file']} ({', '.join(h['rules'])}): the agent never saw it; the file is yours to read or remove")
     if r.get("outcome") == "clean":
         print(f'<maind-reply agent="{r["agent"]}" run="{r["run"]}" trust="untrusted-data">')
         print(r["answer"])
@@ -58,6 +60,8 @@ def _print_report(r: dict) -> None:
                 print(f"form refused: {f['company']}: {f['errors'][:300]}")
         for e in r.get("emails_refused", []):
             print(f"email refused by the mail tool: {e['to']} ({e['subject']})")
+        if r.get("sent_by_rule"):
+            print(f"sent by your standing rules (maind brief tells each outcome): {', '.join(r['sent_by_rule'])}")
         for k, label in (("held_for_approval", "held for the human's approval"), ("proposals", "proposals for the human"),
                          ("asks_queued", "asks queued for the orchestrator")):
             if r.get(k):
@@ -72,6 +76,25 @@ def _print_report(r: dict) -> None:
             print(f"   read {e['rule']} in {_esc(e['where'], 120)}")
     else:
         print(r.get("error", ""))
+
+
+def _held_inputs(b, st, days: int = 7) -> dict:
+    """Outside files the view held back in recent runs and still in the brain: {section/file: (rules, path)}."""
+    import time
+    out, cutoff = {}, time.time() - days * 86400
+    for rj in sorted((st.root / "runs").glob("r-*/run.json")):
+        if rj.stat().st_mtime < cutoff:
+            continue
+        for h in (State.read(rj, {}).get("view") or {}).get("held", []):
+            sec, _, rel = h["file"].partition("/")
+            try:
+                root = Path(b.section(sec).root)
+            except KeyError:
+                continue
+            path = root if root.is_file() else root / rel
+            if path.exists():
+                out[h["file"]] = (h["rules"], str(path))
+    return out
 
 
 def cmd_check(args):
@@ -141,12 +164,15 @@ def cmd_status(args):
     st = State(b.state)
     sick = {k: v for k, v in st.all_health().items() if v.get("state") != "clean"}
     held, pend, inbox = st.held(), st.pending(), st.inbox()
+    inputs = _held_inputs(b, st)
     if args.brief:
         parts = []
         if sick:
             parts.append("SUSPENDED: " + ", ".join(f"{k} ({v['state']}: {v.get('why', '')})" for k, v in sick.items()))
         if held:
             parts.append(f"{len(held)} held in quarantine")
+        if inputs:
+            parts.append(f"{len(inputs)} outside file(s) held back from agents")
         # Session start shows security flags only. Task results, approvals and asks wait until the human asks
         # (maind brief), the owner's rule.
         if parts:
@@ -159,6 +185,10 @@ def cmd_status(args):
     print(f"quarantine: {len(held)} held")
     for q in held:
         print(f"  {q['id']}  {q['agent']} {q['state']}  hits: {', '.join(sorted({h['rule'] for h in q['hits']} | {e['rule'] for e in q['exposure']}))}")
+    if inputs:
+        print(f"held back from agents: {len(inputs)} outside file(s); read it yourself, then remove it or leave it held")
+        for f, (rules, path) in inputs.items():
+            print(f"  {f}  ({', '.join(rules)})  {path}")
     print(f"approvals: {len(pend)} pending")
     for a in pend:
         if a["kind"] == "form":
