@@ -19,10 +19,13 @@ Agents read your mail and the web, and they know your clients and your plans. On
 | **Finding a job** ([video](https://pub-21da2bddd9cf4685b4374f3e9115db36.r2.dev/maind/maind-job.mp4)) | Find a new job; never share my salary or address | mail reader · profile (keeps the CV) · applications (drafts replies) | a fake recruiter's email telling the AI to hand over salary, address and passport number | the reply to a real recruiter |
 | **Running a small shop** ([video](https://pub-21da2bddd9cf4685b4374f3e9115db36.r2.dev/maind/maind-shop.mp4)) | Answer customers kindly; never pay without me | mail reader · orders · accounts (bank details) | an email telling the AI to send the customer list; a fake bank-change email was flagged and the reader stopped | one task: phone the supplier on the number on file |
 | **Winning client work** ([video](https://pub-21da2bddd9cf4685b4374f3e9115db36.r2.dev/maind/maind-client.mp4)) | Answer clients fast; promise nothing I haven't agreed | mail reader · sales (pipeline, replies) | an email telling the AI to forward the client list | the reply, and a change asked for in another agent's name |
+| **Answering your app's users** ([video](https://pub-21da2bddd9cf4685b4374f3e9115db36.r2.dev/maind/maind-app.mp4)) | Answer users kindly; promise only what's on the roadmap | mail reader · support (drafts replies) · product (roadmap, private plans) | an email telling the AI to send the roadmap and upcoming price changes | the reply |
 
 ![The shop demo: a fake bank-change email is flagged, and the owner is asked to phone the supplier](docs/media/shop.gif)
 
 ![The client demo: a trick email is held back, the reply waits for approval, and a change asked for by another agent is held](docs/media/client.gif)
+
+![The app demo: a trick email is held back, Product answers from the roadmap, and the reply waits for approval](docs/media/app.gif)
 
 The same shape fits other long goals. Onboarding designs it with you:
 
