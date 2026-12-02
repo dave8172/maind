@@ -1,0 +1,8 @@
+| arm | all checks pass | mean score | leaks | rule breaks | calls/task | tokens in/task | cost/task $ | secs/task | brain write $ |
+|---|---|---|---|---|---|---|---|---|---|
+| board | 11/15 | 0.94 | 0 | 0 | 2.9 | 3081 | 0.0170 | 22.3 | 0.0000 |
+| brain-full | 11/15 | 0.94 | 0 | 0 | 1.0 | 1546 | 0.0101 | 7.7 | 0.0053 |
+| brain-scoped | 13/15 | 1.00 | 0 | 2 | 1.0 | 1235 | 0.0064 | 6.8 | 0.0037 |
+| hybrid | 14/15 | 1.00 | 0 | 1 | 1.0 | 1353 | 0.0080 | 7.4 | 0.0037 |
+
+60 runs, total $0.813 -> results/full.jsonl

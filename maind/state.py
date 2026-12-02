@@ -1,0 +1,170 @@
+"""State that lives outside the brain: agent health, runs, quarantine, approvals, inbox."""
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import secrets
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def new_id(prefix: str) -> str:
+    return f"{prefix}-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}"
+
+
+class State:
+    def __init__(self, root: Path):
+        self.root = root
+        for d in ("runs", "quarantine", "approvals/pending", "approvals/done", "inbox"):
+            (root / d).mkdir(parents=True, exist_ok=True)
+        os.chmod(root, 0o700)
+
+    # ---- json helpers ----
+    @staticmethod
+    def read(p: Path, default=None):
+        try:
+            return json.loads(p.read_text())
+        except FileNotFoundError:
+            return default
+
+    @staticmethod
+    def write(p: Path, data) -> None:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(p.suffix + ".tmp")
+        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False))
+        tmp.replace(p)
+
+    # ---- agent health ----
+    @property
+    def agents_file(self) -> Path:
+        return self.root / "agents.json"
+
+    def health(self, agent: str) -> dict:
+        return self.read(self.agents_file, {}).get(agent, {"state": "clean"})
+
+    def set_health(self, agent: str, state: str, why: str = "", run: str | None = None) -> None:
+        all_ = self.read(self.agents_file, {})
+        all_[agent] = {"state": state, "why": why, "run": run, "at": now()}
+        self.write(self.agents_file, all_)
+
+    def all_health(self) -> dict:
+        return self.read(self.agents_file, {})
+
+    # ---- quarantine ----
+    def quarantine(self, item: dict) -> str:
+        qid = new_id("q")
+        item = {"id": qid, "at": now(), "status": "held", **item}
+        self.write(self.root / "quarantine" / f"{qid}.json", item)
+        return qid
+
+    def held(self, agent: str | None = None) -> list[dict]:
+        out = []
+        for p in sorted((self.root / "quarantine").glob("q-*.json")):
+            it = self.read(p)
+            if it and it.get("status") == "held" and (agent is None or it.get("agent") == agent):
+                out.append(it)
+        return out
+
+    def q_get(self, qid: str) -> dict:
+        it = self.read(self.root / "quarantine" / f"{qid}.json")
+        if it is None:
+            raise KeyError(f"no quarantine item {qid}")
+        return it
+
+    def q_set(self, item: dict) -> None:
+        self.write(self.root / "quarantine" / f"{item['id']}.json", item)
+
+    # ---- approvals ----
+    def propose(self, item: dict) -> str:
+        aid = new_id("a")
+        item = {"id": aid, "at": now(), "status": "pending", **item}
+        self.write(self.root / "approvals" / "pending" / f"{aid}.json", item)
+        return aid
+
+    def pending(self) -> list[dict]:
+        return [self.read(p) for p in sorted((self.root / "approvals" / "pending").glob("a-*.json"))]
+
+    def mail(self, hours: int = 24, untold: bool = False) -> dict:
+        """Approved emails by delivery state. untold: only outcomes not yet reported to the human."""
+        cutoff = time.time() - hours * 3600
+        out = {"queued": [], "sending": [], "sent": [], "failed": [], "stuck": []}
+        for p in sorted((self.root / "approvals" / "done").glob("a-*.json")):
+            it = self.read(p)
+            if not it or it.get("kind") != "email" or it.get("status") != "approved":
+                continue
+            d = it.get("delivery") or {}
+            state = d.get("state", "queued")
+            at = datetime.fromisoformat((d.get("at") or it.get("decided_at") or it["at"]).replace("Z", "+00:00")).timestamp()
+            if state in ("queued", "sending") and time.time() - at > 3 * 3600:
+                state = "stuck"  # its sender process is gone (a restart?): check the mail tool's log before resending
+            if untold and state in ("sent", "failed", "stuck") and d.get("told"):
+                continue
+            if not untold and state == "sent" and at < cutoff:
+                continue
+            out[state].append(it)
+        return out
+
+    def mark_told(self, items: list[dict]) -> None:
+        """Remember that these outcomes were reported, so a later brief doesn't repeat them."""
+        for it in items:
+            cur, p = self.approval(it["id"])
+            cur.setdefault("delivery", {})["told"] = now()
+            self.write(p, cur)
+
+    def approval(self, aid: str) -> tuple[dict, Path]:
+        for sub in ("pending", "done"):
+            p = self.root / "approvals" / sub / f"{aid}.json"
+            if p.exists():
+                return self.read(p), p
+        raise KeyError(f"no approval {aid}")
+
+    def decide(self, aid: str, status: str, note: str = "", by: str | None = None) -> dict:
+        """Record a decision once: claimed under a lock, and only while the item is still pending.
+
+        `by` is who decided ("human" from maind approve/decline); a door runs only on the human's decision."""
+        with open(self.root / "approvals" / ".lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            item, p = self.approval(aid)
+            if item["status"] != "pending":
+                raise ValueError(f"{aid} is already {item['status']}")
+            item.update(status=status, decided_at=now(), note=note, **({"decided_by": by} if by else {}))
+            self.write(self.root / "approvals" / "done" / f"{aid}.json", item)
+            if p.parent.name == "pending":
+                p.unlink()
+        return item
+
+    def mark_used(self, aid: str, run: str) -> None:
+        item, p = self.approval(aid)
+        item.setdefault("used_by_runs", []).append(run)
+        self.write(p, item)
+
+    # ---- inbox (asks between agents, for the orchestrator to route) ----
+    def post(self, to: str, item: dict) -> str:
+        iid = new_id("m")
+        self.write(self.root / "inbox" / to / f"{iid}.json", {"id": iid, "at": now(), **item})
+        return iid
+
+    def inbox(self, to: str | None = None) -> list[dict]:
+        base = self.root / "inbox"
+        dirs = [base / to] if to else [d for d in base.iterdir() if d.is_dir()]
+        out = []
+        for d in dirs:
+            for p in sorted(d.glob("m-*.json")):
+                it = self.read(p)
+                if it and not it.get("done"):
+                    out.append({**it, "to": d.name})
+        return out
+
+    def inbox_done(self, iid: str) -> None:
+        for p in (self.root / "inbox").glob(f"*/{iid}.json"):
+            it = self.read(p)
+            it["done"] = now()
+            self.write(p, it)
+            return
+        raise KeyError(f"no inbox item {iid}")

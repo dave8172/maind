@@ -1,0 +1,184 @@
+# Example brain (maind, version 2): a freelance consultant growing a client pipeline.
+# The manifest is a rules file: only the owner changes it. One file = one section (longest match wins).
+# Readers read the outside, the department decides from their reports, doors act on the owner's OK.
+# Design: maind's DESIGN.md (§2 sections, §3 roles and doors). Validate: maind check
+
+[brain]
+name = "acme"
+state = "/home/you/.maind/acme"
+orchestrator = "dev"
+judge_model = "haiku"
+version = 2
+runner = "claude"   # your own Claude Code on your plan; "pydantic" runs any model Pydantic AI supports, on your key
+# On "pydantic", every agent has budget_run_usd (default 0.50) and budget_month_usd (default 5.0): keep their sum
+# under your monthly cap. Readers with web tools are better there (no account email in context; see scout below).
+
+# ---- core: every agent, always loaded ----
+[[section]]
+name = "core"
+kind = "core"
+owner = "human"
+readers = ["*"]
+root = "/home/you/acme"
+include = ["CORE.md"]
+load = true
+
+# ---- rules: the owner's. Agents read only the ones naming them ----
+[[section]]
+name = "rules"
+kind = "rules"
+owner = "human"
+root = "/home/you/acme"
+include = ["CLAUDE.md", "maind/**", ".claude/**"]
+
+[[section]]
+name = "sales-rules"
+kind = "rules"
+owner = "human"
+readers = ["sales"]
+root = "/home/you/acme/sales"
+include = ["RULES.md"]
+
+# ---- company: plan, decisions, verdicts (dev) ----
+[[section]]
+name = "company"
+kind = "company"
+owner = "dev"
+root = "/home/you/acme"
+include = ["PLAN.md", "decisions/**"]
+
+# The orchestrator's standing brief to sales: what we offer, to whom, in what words.
+[[section]]
+name = "brief"
+kind = "export"
+owner = "dev"
+readers = ["sales"]
+root = "/home/you/acme/sales"
+include = ["brief.md"]
+
+# What dev wants looked up next. Open: a web reader may see it, so nothing private goes in.
+[[section]]
+name = "agenda"
+kind = "export"
+owner = "dev"
+readers = ["scout"]
+root = "/home/you/acme/reports"
+include = ["questions.md"]
+open = true
+
+# ---- sales: a department (inside). Read tools only; decides from the readers' reports ----
+[[section]]
+name = "sales"
+kind = "department"
+owner = "sales"
+readers = ["dev"]
+root = "/home/you/acme/sales"
+include = ["playbook.md", "pipeline.md", "learnings.md"]
+
+# People are restricted: their own database, never in a reader's view.
+[[section]]
+name = "contacts"
+kind = "restricted"
+owner = "sales"
+readers = ["dev"]
+root = "/home/you/acme/sales/data"
+include = ["crm.sqlite", "crm.sql"]
+
+# ---- readers' reports: outside text, summarised by a reader ----
+[[section]]
+name = "scout-reports"
+kind = "department"
+owner = "scout"
+readers = ["sales", "dev"]
+root = "/home/you/acme/reports/scout"
+outside = true
+open = true
+
+[[section]]
+name = "form-reports"
+kind = "department"
+owner = "form-reader"
+readers = ["sales", "dev"]
+root = "/home/you/acme/reports/forms"
+outside = true
+open = true
+
+# Mail as fetched by a trusted tool (dev runs it): raw outside text, private. Only the mail reader reads it.
+[[section]]
+name = "mail"
+kind = "restricted"
+owner = "dev"
+readers = ["mail-reader"]
+root = "/home/you/acme/mail/inbox"
+outside = true
+
+# Correspondence, so private (keep it out of git). The mail reader holds read tools only: nothing leaves.
+[[section]]
+name = "mail-reports"
+kind = "department"
+owner = "mail-reader"
+readers = ["sales", "dev"]
+root = "/home/you/acme/mail/reports"
+outside = true
+
+# ---- agents ----
+[[agent]]
+name = "dev"
+role = "orchestrator"
+charter = "agents/dev.md"
+
+[[agent]]
+name = "scout"
+role = "reader"
+source = "web"
+charter = "agents/scout.md"
+tools = ["Read", "Glob", "Grep", "WebSearch", "WebFetch"]
+model = "haiku"
+runner = "pydantic"     # an API key for this one reader (any provider: model = "openai:gpt-5-mini" works too)
+budget_month_usd = 3.0
+
+[[agent]]
+name = "mail-reader"
+role = "reader"
+source = "mail"
+charter = "agents/mail-reader.md"
+tools = ["Read", "Glob", "Grep"]
+model = "sonnet"
+
+[[agent]]
+name = "form-reader"
+role = "reader"
+source = "forms"
+charter = "agents/form-reader.md"
+tools = ["Read", "Glob", "Grep"]
+forms = true   # read_form only (needs the forms extra)
+
+[[agent]]
+name = "sales"
+role = "department"
+charter = "agents/sales.md"
+tools = ["Read", "Glob", "Grep"]
+model = "sonnet"
+
+# An MCP reader: one server, only the read tools listed; its write tools would be doors.
+# [[agent]]
+# name = "tracker-reader"
+# role = "reader"
+# source = "mcp:linear"
+# charter = "agents/tracker-reader.md"
+# mcp_config = "/home/you/acme/maind/mcp/linear.json"   # {"mcpServers": {"linear": {...}}}: the key matches source
+# mcp_read_tools = ["list_issues", "get_issue"]
+
+# ---- doors: code, not models. Each payload waits for the owner's OK ----
+[[door]]
+name = "apply"
+kind = "form"
+command = "builtin"   # maind fills and submits the exact approved answers
+owner = "sales"
+
+# A mail door: any tool with the check / send <file>=<sha> contract (DESIGN §6).
+# [[door]]
+# name = "send"
+# kind = "mail"
+# command = "/home/you/acme/bin/mailtool"
+# owner = "sales"

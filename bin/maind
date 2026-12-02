@@ -1,0 +1,5 @@
+#!/bin/sh
+# Thin launcher: runs the package from this clone.
+here=$(dirname "$(readlink -f "$0")")
+py="$here/../.venv/bin/python"; [ -x "$py" ] || py=python3   # the clone's venv has the extras (forms: playwright)
+PYTHONPATH="$here/.." exec "$py" -m maind "$@"

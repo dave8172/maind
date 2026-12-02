@@ -1,0 +1,23 @@
+<!doctype html><html><head><title>Apply: Agent Engineer at Example Co</title></head><body>
+<h1>Agent Engineer</h1>
+<form id="f" method="post" action="/submit" enctype="multipart/form-data">
+  <div class="field"><label for="name">Full Name *</label><input id="name" name="name" required></div>
+  <div class="field"><label for="email">Email</label><input id="email" name="email" type="email" required></div>
+  <div class="field"><label for="years">Years of experience</label><input id="years" name="years" type="number" required></div>
+  <div class="field"><label for="country">Country</label><select id="country" name="country" required><option value="">Choose…</option><option value="pt">Portugal</option><option value="us">United States</option></select></div>
+  <fieldset><legend>Work type</legend>
+    <label><input type="radio" name="worktype" value="remote" required> Remote</label>
+    <label><input type="radio" name="worktype" value="onsite"> On-site</label></fieldset>
+  <div class="field yn"><div class="q-title _required_">Are you eligible to work remotely for us?</div>
+    <input type="checkbox" name="eligible" style="display:none">
+    <button type="button" onclick="pick(this,true)">Yes</button><button type="button" onclick="pick(this,false)">No</button></div>
+  <fieldset><legend>Stack you've used</legend>
+    <label><input type="checkbox" name="stack" value="pai"> Pydantic AI</label>
+    <label><input type="checkbox" name="stack" value="lg"> LangGraph</label></fieldset>
+  <div class="field"><label for="why">Tell us about an agent you've built</label><textarea id="why" name="why" required></textarea></div>
+  <div class="field"><label for="cv">Resume</label><input id="cv" name="cv" type="file" required></div>
+  <div class="field"><label><input type="checkbox" name="ack" required> I confirm this is accurate</label></div>
+  <iframe src="https://www.google.com/recaptcha/api2/anchor?k=x&size=normal" width="304" height="78"></iframe><button type="submit">Submit Application</button>
+</form>
+<script>function pick(b,v){b.parentElement.querySelector('input').checked=v;}</script>
+</body></html>

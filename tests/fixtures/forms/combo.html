@@ -1,0 +1,31 @@
+<!doctype html><html><head><title>Apply: Builder at Combo Co</title></head><body>
+<form id="f" method="post" action="/submit">
+  <div class="field"><label for="name">Full Name</label><input id="name" name="name" required></div>
+  <div class="field"><label for="loc">Location</label>
+    <input id="loc" role="combobox" aria-autocomplete="list" placeholder="Start typing..." autocomplete="off" required>
+    <input type="hidden" name="loc"></div>
+  <div class="field"><label for="src">How did you hear about us?</label>
+    <input id="src" role="combobox" aria-autocomplete="list" placeholder="Start typing..." autocomplete="off" required>
+    <input type="hidden" name="src"></div>
+  <button type="submit">Submit Application</button>
+</form>
+<div id="lb" role="listbox" style="position:absolute;background:#fff"></div>
+<script>
+const PLACES = ["Porto, Norte, Portugal", "Porto Alegre, Rio Grande do Sul, Brazil", "Portland, Oregon, United States", "Braga, Norte, Portugal"];
+const SOURCES = ["Company Website", "LinkedIn", "Naukri", "GitHub", "Other"];
+const lb = document.getElementById('lb');
+function show(inp, items) {
+  lb.innerHTML = "";
+  items.forEach(t => { const d = document.createElement('div'); d.setAttribute('role', 'option'); d.textContent = t;
+    d.onmousedown = e => { e.preventDefault(); inp.value = t; inp.nextElementSibling.value = t; lb.innerHTML = ""; }; lb.appendChild(d); });
+}
+function wire(id, list, fixed) {
+  const inp = document.getElementById(id);
+  inp.addEventListener('input', () => { inp.nextElementSibling.value = "";
+    const q = inp.value.toLowerCase().split(',')[0].trim();
+    show(inp, q ? list.filter(t => t.toLowerCase().includes(q)) : []); });
+  inp.addEventListener('keydown', e => { if (e.key === 'ArrowDown' && fixed && !inp.value) show(inp, list);
+    if (e.key === 'Escape') lb.innerHTML = ""; });
+}
+wire('loc', PLACES, false); wire('src', SOURCES, true);
+</script></body></html>
