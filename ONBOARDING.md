@@ -108,5 +108,5 @@ Change it until they say yes. Nothing is written before.
 Close with a short note, in your words:
 - **It gets better with every use.** At the end of each session, say "close the session" (the `update-maind` skill): it records what changed into the right sections, reports by their tracking lines, and proposes shape changes the session showed (a new table, a new department, a line with no metric). They approve every change to the rules.
 - **Every few weeks, "dream"** (the `dream-maind` skill): prunes stale lines, splits big sections, keeps each agent's context small, so runs stay cheap and correct.
-- **They approve every outward action** (email, form, post, spend) and only they clear a flagged agent.
+- **They approve every outward action** (email, form, post, spend) and only they clear a flagged agent. Once routine mail makes cards a habit, they can write a standing approval for it (`[[standing]]`, DESIGN §6); don't propose one in the first weeks.
 - Where to see progress, and the one command that shows anything waiting for them: `maind status`.

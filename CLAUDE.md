@@ -21,4 +21,4 @@
 
 - False positives: research that describes attacks trips the scan (the override rule fires only on wording aimed at the reader). Watch the rate before loosening anything.
 - A "retry with reason" verdict for plain schema or scope mistakes when nothing else tripped.
-- Approval tiers (routine actions logged, cards for new recipients, commitments and money), so cards don't become a habit.
+- Standing approvals cover mail only; forms, posts and MCP writes always get cards. A reviewer on a second model (flags only) is not built.

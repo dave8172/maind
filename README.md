@@ -2,7 +2,7 @@
 
 A shared brain for your AI agents, where nothing leaves without your OK.
 
-Agents that read the outside world never hold your private data, the agents that decide never read the outside raw, and every outward action waits for you.
+Agents that read the outside world never hold your private data, the agents that decide never read the outside raw, and every outward action waits for you, or for a standing rule you wrote.
 
 **Beta.** Built alongside one real brain in daily use; tested offline and in a handful of live runs. Expect rough edges and changes to the manifest format. Tested on Linux; macOS should work but is untested; not Windows.
 
@@ -14,6 +14,7 @@ Agents that read the outside world never hold your private data, the agents that
 - **Readers read the outside.** One reader per source: the web, mail a trusted tool fetched, web forms, or one MCP server's read tools. A reader sees only sections marked `open`, holds read tools only, and writes only its own report.
 - **Departments decide.** A department (sales, research, marketing) holds its private facts and tables and works from the readers' reports. It has no web, mail or outside tools.
 - **Doors act.** Sending mail, submitting a form, posting, an MCP write: each is code registered in the manifest, owned by a department. The agent proposes an exact payload; you see it on a card and approve or decline; the door runs that payload once and checks your approval itself.
+- **Standing approvals, if you want them.** Routine mail (a follow-up to someone you already approved mail to) can go under a rule you write in the manifest: a daily cap, and never with money, a commitment, a new recipient or another agent's request. Without rules, every outward action is a card.
 - **`maind check` refuses any agent that holds untrusted input, private data and a way out together.** The roles make that hold by construction; the check states it directly, so a hand-edited manifest can't slip through.
 - **The gate.** An agent's only output is a typed reply (Pydantic). Before anything lands in the brain it's checked: schema, ownership, a deterministic scan for injected text, and an optional judge model. Outside text is scanned as it arrives, and on the `pydantic` runner fenced as data when the agent sees it.
 - **Suspect means stop.** Injected text in what an agent read or wrote suspends the agent and holds its output for you. Only you clear it.

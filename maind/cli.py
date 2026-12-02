@@ -229,6 +229,10 @@ def _email_card(a: dict) -> str:
              f"why:     {e['why']}", f"from:    {e['from']}", f"to:      {e['to']}", f"subject: {e['subject']}",
              "--- body (exactly what will be sent) ---", e["body"].rstrip(), "--- end ---",
              f"checks: passed · sha {a['sha']}"]
+    if a.get("standing"):
+        lines.append(f"a card, not a standing rule: {a['standing']}")
+    if (a.get("decided_by") or "").startswith("rule:"):
+        lines.append(f"approved by standing rule {a['decided_by'][5:]} (the owner's, in the manifest)")
     d = a.get("delivery")
     if d:
         lines.append(f"delivery: {d['state']} at {d['at']}" + (f"\n{d['output'][-600:]}" if d.get("output") and d["state"] == "failed" else ""))
@@ -290,6 +294,13 @@ def cmd_deliver(args):
         d = formtool.deliver(st, args.id)
         print(f"{args.id}: {d['state']} · {d.get('output', '')}")
         return 0 if d["state"] == "submitted" else 1
+    if (item.get("decided_by") or "").startswith("rule:"):  # the rule must still stand when it sends
+        from . import standing
+        why = standing.still_covers(b, st, item)
+        if why:
+            d = st.refuse_delivery(args.id, f"not sent: {why}; ask the agent again for a card")
+            print(f"{args.id}: {d['state']} · {d['output']}")
+            return 1
     d = deliver(st, args.id)
     print(f"{args.id}: {d['state']}")
     return 0 if d["state"] == "sent" else 1
@@ -500,7 +511,8 @@ def cmd_brief(args):
         for it in mail[state]:
             d = it.get("delivery") or {}
             why = f" · {_esc(d.get('output', ''), 160)}" if state == "failed" else (" · its process is gone: check the log before resending" if state == "stuck" else "")
-            print(f"{state:<7} {d.get('at', '')[:16]}  {it['email']['type']} to {_esc(it['email']['to'], 60)}: {_esc(it['email']['subject'], 80)}{why}")
+            rule = f" · by standing rule {it['decided_by'][5:]}" if (it.get("decided_by") or "").startswith("rule:") else ""
+            print(f"{state:<7} {d.get('at', '')[:16]}  {it['email']['type']} to {_esc(it['email']['to'], 60)}: {_esc(it['email']['subject'], 80)}{rule}{why}")
     for it in flight:
         print(f"{'sending' if it in mail['sending'] else 'queued':<7} {'':16}  {it['email']['type']} to {_esc(it['email']['to'], 60)}: {_esc(it['email']['subject'], 80)}")
     st.mark_told(done)

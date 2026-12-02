@@ -263,11 +263,25 @@ class Door(Strict):
     model: str | None = Field(default=None, description="never set: see charter")
 
 
+class Standing(Strict):
+    """The owner's OK given ahead, for routine mail through one door (DESIGN §6, standing approvals). Opt-in;
+    whatever a rule doesn't cover gets a card as before."""
+    name: str = Field(pattern=NAME)
+    door: str = Field(description="a mail door")
+    types: list[Literal["reply", "followup", "outreach"]] = Field(default_factory=lambda: ["reply", "followup"], min_length=1)
+    to: Literal["known"] | list[str] = Field(default="known", description='"known": someone this door already sent '
+                                             'mail to on the owner\'s own card; or addresses and "@domain" entries')
+    per_day: int = Field(default=5, ge=1, le=50, description="sends under this rule in any 24 hours")
+    hold_if: list[str] = Field(default_factory=list, description="words that put an email back on a card (money and "
+                                                                   "commitment words always do)")
+
+
 class Manifest(Strict):
     brain: BrainCfg
     section: list[Section]
     agent: list[Agent]
     door: list[Door] = Field(default_factory=list)
+    standing: list[Standing] = Field(default_factory=list)
     workspace: Workspace | None = None
     peer: list[Peer] = Field(default_factory=list)
     project: list[Project] = Field(default_factory=list)

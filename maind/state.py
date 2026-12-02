@@ -117,6 +117,13 @@ class State:
             cur.setdefault("delivery", {})["told"] = now()
             self.write(p, cur)
 
+    def refuse_delivery(self, aid: str, why: str) -> dict:
+        """Record that an approved email won't go (its standing rule no longer covers it); `maind brief` tells it."""
+        item, p = self.approval(aid)
+        item["delivery"] = {"state": "failed", "at": now(), "output": why}
+        self.write(p, item)
+        return item["delivery"]
+
     def approval(self, aid: str) -> tuple[dict, Path]:
         for sub in ("pending", "done"):
             p = self.root / "approvals" / sub / f"{aid}.json"

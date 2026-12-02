@@ -212,6 +212,8 @@ def problems(b) -> list[str]:
                 errs.append(f"agent {a.name}: a version 1 brain uses zone (trusted or outside); role and source need version = 2")
     errs += _doors(b)
     errs += _models(b)
+    from . import standing
+    errs += standing.problems(b)
     return errs
 
 

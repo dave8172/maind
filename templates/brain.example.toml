@@ -182,3 +182,11 @@ owner = "sales"
 # kind = "mail"
 # command = "/home/you/acme/bin/mailtool"
 # owner = "sales"
+
+# A standing approval: routine mail through that door goes without a card (DESIGN §6). Replies and
+# follow-ups to people you already sent to on your own card; never money, commitments or new recipients.
+# [[standing]]
+# name = "routine"
+# door = "send"
+# per_day = 5
+# hold_if = ["call", "meeting"]

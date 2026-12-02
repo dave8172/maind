@@ -14,7 +14,8 @@ from pydantic import ValidationError
 from . import roles
 from .manifest import HUMAN, Brain
 from .models import Agent, BrainWrite, Finding, Reply
-from .mail import prepare as prepare_mail
+from .mail import prepare as prepare_mail, start_delivery
+from . import standing
 from . import forms as formtool
 from . import records as rec
 from .scan import Hit, judge, scan_obj, scan_text
@@ -371,6 +372,18 @@ def run(b: Brain, agent_name: str, task: str, origin: dict, *, judge_on: bool = 
         report["proposals"] = proposals
     if reply.emails:  # each draft is checked by the department's own mail tool; only the human's approval sends
         sent_for_ok, refused = prepare_mail(st, agent, run_id, reply.emails, origin, roles.mail_tool(b, agent))
+        judged = bool(judge_on and b.m.brain.judge_model)
+        for aid in list(sent_for_ok):  # the owner's standing rules (DESIGN §6): covered mail goes without a card
+            item, p = st.approval(aid)
+            rule, why = standing.cover(b, st, agent, item, origin, judged)
+            if rule:
+                st.decide(aid, "approved", f"standing rule {rule}", by=f"rule:{rule}")
+                start_delivery(st, aid, b.path)
+                sent_for_ok.remove(aid)
+                report.setdefault("sent_by_rule", []).append(aid)
+            elif why:  # a rule exists for this door but doesn't cover this one: the card says why
+                item["standing"] = why
+                State.write(p, item)
         proposals += sent_for_ok
         if refused:
             report["emails_refused"] = refused
