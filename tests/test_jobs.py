@@ -503,3 +503,13 @@ def test_tool_use_reads_the_pydantic_runners_messages(tmp_path):
     assert jobs.tool_use(tmp_path) == {"calls": {"read_file": 2}, "errors": 1}
     (tmp_path / "messages.json").write_text("not json")
     assert jobs.tool_use(tmp_path) == {}
+
+
+def test_a_resumed_door_run_is_logged_in_its_job_run_and_wakes_it(b, tmp_path):
+    fake(tmp_path, [plan(waiting=True, summary="waiting on a door card")], [WRITE])
+    r = think(b, start(b)["id"])
+    assert r["status"] == "waiting"
+    jobs.after_step(b, {"id": "s-resume-r-1", "kind": "resume", "job": JOB, "run": r["id"], "args": {"run": "r-1"},
+                        "state": "done"})
+    r = jobs.load_run(b.state, r["id"])
+    assert r["status"] == "active" and any(e.get("event") == "resumed" and e["agent_run"] == "r-1" for e in r["log"])

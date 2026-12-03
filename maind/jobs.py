@@ -355,6 +355,11 @@ def after_step(b, step: dict) -> None:
                 cur["log"].append({"event": "delivery", "card": item["id"], "outcome": d.get("state", step["state"]),
                                    "at": now(), **({"output": str(d.get("output", ""))[-300:]} if d.get("state") != "sent" else {})})
             wake(b, r["id"], f"{item['id']} {d.get('state', step['state'])}")
+        elif rid and step["kind"] == "resume":  # a paused run (pydantic runner, door cards) finished resuming
+            with _locked(b.state, rid) as cur:
+                cur["log"].append({"event": "resumed", "agent_run": step["args"].get("run"), "outcome": step["state"],
+                                   "at": now()})
+            wake(b, rid, f"run {step['args'].get('run')} resumed")
         elif rid and step["kind"] == "plan" and step["state"] == "failed":
             finish(b, rid, "stopped", f"its planning step failed ({(step.get('result') or {}).get('why') or 'see ' + str(monitor.log_path(b.state, step['id']))})")
         elif rid and step["kind"] == "agent" and step["state"] == "failed" and (step.get("result") or {}).get("why"):
