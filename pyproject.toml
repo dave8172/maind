@@ -1,6 +1,6 @@
 [project]
 name = "maind"
-version = "0.3.0b1"
+version = "0.3.0b2"
 description = "A shared brain for your AI agents, where nothing leaves without your OK"
 readme = "README.md"
 license = "Apache-2.0"

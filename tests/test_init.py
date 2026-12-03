@@ -121,3 +121,52 @@ def test_the_example_brain_passes_check(tmp_path):
     w = " ".join(roles.warnings(b))
     assert "form-reader" in w and "mail-reader" not in w  # a mail reader has no way out
     assert "scout" not in w  # it runs on an API key: no account email in its context
+
+
+def _old_brain(tmp_path):
+    """A brain made by an older maind: SessionStart wired with plain `maind`, no notices hook, old queue state."""
+    root = tmp_path / "b"
+    root.mkdir()
+    init(root, "bb", state=tmp_path / "s", claude=False)
+    man = root / "maind" / "brain.toml"
+    (root / ".claude").mkdir()
+    (root / ".claude/settings.json").write_text(json.dumps({
+        "permissions": {"deny": ["Edit(//x/**)"], "ask": ["Bash(maind approve:*)", "Bash(maind decline:*)"]},
+        "hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": f"maind --brain {man} status --brief"}]}]}}))
+    (tmp_path / "s" / "jobs" / "queued").mkdir(parents=True)
+    (tmp_path / "s" / "jobs" / "queued" / "j-1.json").write_text("{}")
+    (tmp_path / "s" / "tasks").mkdir()
+    return root
+
+
+def test_upgrade_adds_only_what_is_missing_and_is_safe_to_repeat(tmp_path):
+    from maind.init import upgrade
+    root = _old_brain(tmp_path)
+    done = upgrade(root, today="2026-12-03")
+    s = json.loads((root / ".claude/settings.json").read_text())
+    assert s["permissions"] == {"deny": ["Edit(//x/**)"], "ask": ["Bash(maind approve:*)", "Bash(maind decline:*)"]}
+    assert len(s["hooks"]["SessionStart"]) == 1                       # the old line counts; no second one
+    assert [h["command"] for e in s["hooks"]["UserPromptSubmit"] for h in e["hooks"]][0].endswith(
+        f"--brain {root / 'maind' / 'brain.toml'} notices")
+    assert "UserPromptSubmit: maind notices" in done
+    assert not (tmp_path / "s" / "jobs").exists() and not (tmp_path / "s" / "tasks").exists()
+    assert (tmp_path / "s" / "jobs-before-0.3-2026-12-03" / "queued" / "j-1.json").exists()   # set aside, kept
+    assert (tmp_path / "s" / "tasks-before-0.3-2026-12-03").is_dir()
+    assert upgrade(root, today="2026-12-03") == []
+
+
+def test_upgrade_keeps_new_job_folders(tmp_path):
+    from maind.init import upgrade
+    root = tmp_path / "b"
+    root.mkdir()
+    init(root, "bb", state=tmp_path / "s", claude=False)
+    (tmp_path / "s" / "jobs" / "done").mkdir(parents=True)          # a 0.3 job that happens to be named "done"
+    (tmp_path / "s" / "jobs" / "done" / "job.json").write_text("{}")
+    assert upgrade(root, claude=False) == []
+    assert (tmp_path / "s" / "jobs" / "done" / "job.json").exists()
+
+
+def test_upgrade_refuses_a_folder_without_a_brain(tmp_path):
+    from maind.init import upgrade
+    with pytest.raises(ValueError, match="no brain here"):
+        upgrade(tmp_path)

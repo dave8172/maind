@@ -144,18 +144,20 @@ def _merge_settings(path: Path, cmd: str, manifest: Path) -> list[str]:
     done = []
     perms = data.setdefault("permissions", {})
     ask = perms.setdefault("ask", [])
-    for rule in (f"Bash({cmd} approve:*)", f"Bash({cmd} decline:*)"):
-        if rule not in ask:
+    for verb in ("approve", "decline"):  # one rule per verb, however maind was called when it was written
+        rule = f"Bash({cmd} {verb}:*)"
+        if not any(r.startswith("Bash(") and "maind" in r and r.endswith(f" {verb}:*)") for r in ask):
             ask.append(rule)
             done.append(f"ask rule {rule}")
+    has = lambda entries, tail: any(h.get("command", "").endswith(tail) for e in entries for h in e.get("hooks", []))
     line = f"{cmd} --brain {manifest} status --brief"
     starts = data.setdefault("hooks", {}).setdefault("SessionStart", [])
-    if not any(h.get("command") == line for e in starts for h in e.get("hooks", [])):
+    if not has(starts, f"--brain {manifest} status --brief"):
         starts.append({"hooks": [{"type": "command", "command": line, "timeout": 15}]})
         done.append("SessionStart: maind status --brief")
     line = f"{cmd} --brain {manifest} notices"  # while a session is open: what's new for the owner, said once
     prompts = data["hooks"].setdefault("UserPromptSubmit", [])
-    if not any(h.get("command") == line for e in prompts for h in e.get("hooks", [])):
+    if not has(prompts, f"--brain {manifest} notices"):
         prompts.append({"hooks": [{"type": "command", "command": line, "timeout": 10}]})
         done.append("UserPromptSubmit: maind notices")
     if done:
@@ -207,14 +209,51 @@ def init(root: Path, name: str, state: Path | None = None, orch: str = "dev",
     mem = claude_memory(root)
     manifest.write_text(manifest_text(name, root, state, orch, core, mem if mem.is_dir() else None, runner))
     done.append("wrote maind/brain.toml")
+    done += _gitignore(root)
+    if claude:
+        done += _merge_settings(root / ".claude" / "settings.json", _maind_cmd(), manifest)
+    return done
+
+
+def _gitignore(root: Path) -> list[str]:
     gi = root / ".gitignore"
     have = gi.read_text().splitlines() if gi.is_file() else []
     add = [g for g in GITIGNORE if g not in have]
-    if add:
-        gi.write_text("\n".join(have + ["# maind: databases stay out of git; their .sql dumps go in", *add]) + "\n")
-        done.append(".gitignore: databases out, dumps in")
-    if claude:
-        done += _merge_settings(root / ".claude" / "settings.json", _maind_cmd(), manifest)
+    if not add:
+        return []
+    gi.write_text("\n".join(have + ["# maind: databases stay out of git; their .sql dumps go in", *add]) + "\n")
+    return [".gitignore: databases out, dumps in"]
+
+
+def upgrade(root: Path, claude: bool = True, today: str | None = None) -> list[str]:
+    """Bring an existing brain up to this version of maind: add what the new code needs (hooks, state folder,
+    .gitignore lines) and set aside state the new code no longer reads. Nothing the owner wrote is changed:
+    the manifest, core, rules and charters stay as they are. Safe to run again."""
+    import datetime as _dt
+    from . import manifest as mf
+    root = root.resolve()
+    manifest = root / "maind" / "brain.toml"
+    if not manifest.is_file():
+        raise ValueError(f"no brain here ({manifest} is missing): run maind upgrade in a brain's folder, or maind init")
+    state = mf.load(manifest).state
+    done = []
+    if not state.is_dir():
+        state.mkdir(parents=True)
+        done.append(f"state folder {state}")
+    # before 0.3: the queue lived in <state>/jobs/{queued,running,done} and tasks in <state>/tasks.
+    # 0.3 reads neither; jobs/ now holds one folder per job. Set the old ones aside (kept, not deleted).
+    tag = today or _dt.date.today().isoformat()
+    old = [d for d in (state / "tasks", state / "jobs") if d.is_dir() and
+           (d.name == "tasks" or any((d / x).is_dir() and not (d / x / "job.json").exists()
+                                     for x in ("queued", "running", "done")))]
+    for d in old:
+        to = d.with_name(f"{d.name}-before-0.3-{tag}")
+        d.rename(to)
+        done.append(f"set aside old {d.name} state (0.3 doesn't read it): {to}")
+    done += _gitignore(root)
+    settings = root / ".claude" / "settings.json"
+    if claude and (settings.is_file() or settings.parent.is_dir()):
+        done += _merge_settings(settings, _maind_cmd(), manifest)
     return done
 
 

@@ -85,6 +85,18 @@ uv tool install "maind[pydantic] @ git+https://github.com/dave8172/maind"  # + t
 
 Extras: `pydantic` (agents on any model Pydantic AI supports), `mcp` (MCP readers on that runner), `forms` (web forms and the vault; then `playwright install chromium`), `defender` (an ML second opinion on outside text, warnings only). Onboarding also uses the clone's `ONBOARDING.md`, `templates/` and `skills/`; `bin/maind` runs straight from a clone, with its `.venv` if there is one.
 
+### Updating
+
+```
+uv tool upgrade maind     # or git pull, in a clone
+maind upgrade             # then in each brain's folder
+```
+
+`maind upgrade` adds what the new version needs to an existing brain and changes nothing you wrote (manifest, core, rules, charters). It is safe to run again. Telling your assistant "update maind to the latest" is enough: it runs these two.
+
+What a brain gets from it:
+- **0.3:** the prompt hook `maind notices` (while a session is open, you hear which job needs your cards, which runs wait and which finished, each once). Old queue and task state, which 0.3 doesn't read, is set aside, not deleted.
+
 ## Two runners
 
 Each brain picks one in `[brain] runner`; an agent may override it.
@@ -100,6 +112,7 @@ Claude Code users link the skills first (below). Without an assistant: [ONBOARDI
 
 ```
 maind init --name <name> [folder] [--runner claude|pydantic]   # a new brain's skeleton
+maind upgrade [folder]           # after updating maind: wire what the new version needs into a brain
 maind check                      # validate the manifest and the roles; list sections
 maind context <agent>            # an agent's default prompt size and scope
 maind read <file> [heading]      # outline of a big file, or one section of it

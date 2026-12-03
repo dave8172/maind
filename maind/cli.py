@@ -839,6 +839,23 @@ def cmd_context(args):
     return 0
 
 
+def cmd_upgrade(args):
+    from . import init, manifest as mf
+    root = Path(args.folder or ".").resolve()
+    try:
+        done = init.upgrade(root, claude=not args.no_claude)
+    except ValueError as e:
+        print(f"maind upgrade: {e}", file=sys.stderr)
+        return 1
+    print("brain already up to date" if not done else "brain updated")
+    for line in done:
+        print(f"  {line}")
+    errs = mf.check(mf.load(root / "maind" / "brain.toml"))
+    print("check: " + ("; ".join(errs) if errs else "ok (maind check shows any warnings)"))
+    print("what changed in maind: README.md, Updating")
+    return 1 if errs else 0
+
+
 def cmd_init(args):
     from .init import main as init_main
     return init_main(args)
@@ -859,6 +876,10 @@ def main(argv=None) -> int:
     p.add_argument("--runner", choices=["claude", "pydantic"], default="claude",
                    help="how agents run: claude = your Claude Code and plan (default); pydantic = any model Pydantic AI supports, on your API key")
     p.set_defaults(f=cmd_init)
+    p = sub.add_parser("upgrade", help="after updating maind: wire what the new version needs into an existing brain")
+    p.add_argument("folder", nargs="?", help="the brain's folder (default: here)")
+    p.add_argument("--no-claude", action="store_true", help="don't touch .claude/settings.json (another assistant)")
+    p.set_defaults(f=cmd_upgrade)
     sub.add_parser("check", help="validate the manifest and show sections").set_defaults(f=cmd_check)
     for name in ("run", "ask"):
         p = sub.add_parser(name, help="run an outside agent (ask = the same, for questions)")
