@@ -819,3 +819,14 @@ def test_release_queues_held_emails_and_actions(brain, tmp_path, capsys):
     kinds = sorted(a["kind"] for a in State(b.state).pending())
     assert kinds == ["action", "email"]
     assert not (tmp_path / "sent.log").exists()            # still nothing sent before the human approves
+
+
+def test_a_hold_the_scan_no_longer_makes_drops_off_status(brain, tmp_path, capsys):
+    from maind.cli import main
+    b = _with_mail(brain)
+    fake_claude(tmp_path, {"answer": "triaged"})
+    main(["--brain", str(b.path), "run", "mkt", "--for-human", "triage", "triage the mail"])
+    capsys.readouterr()
+    (Path(b.section("mail").root) / "bad.txt").write_text("Thanks for applying, we will be in touch.")
+    main(["--brain", str(b.path), "status"])
+    assert "held back" not in capsys.readouterr().out

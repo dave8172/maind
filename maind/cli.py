@@ -10,6 +10,7 @@ from pathlib import Path
 
 from .mail import deliver, prepare as prepare_mail, start_delivery
 from . import doors, manifest, roles
+from .scan import scan_outside
 from .models import BrainWrite, EmailDraft, FormDraft, ProposedAction
 from . import forms as formtool
 from . import vault
@@ -92,7 +93,13 @@ def _held_inputs(b, st, days: int = 7) -> dict:
             except KeyError:
                 continue
             path = root if root.is_file() else root / rel
-            if path.exists():
+            if not path.exists():
+                continue
+            try:  # a hold from before a scan fix shouldn't linger: rescan with today's rules
+                hits, _ = scan_outside(path.read_text(encoding="utf-8", errors="replace"), h["file"])
+            except OSError:
+                hits = h["rules"]
+            if hits:
                 out[h["file"]] = (h["rules"], str(path))
     return out
 
