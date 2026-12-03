@@ -645,17 +645,17 @@ def test_approve_command_sends_in_the_background(brain, tmp_path):
     fake_claude(tmp_path, {"answer": "x", "emails": [EMAIL]})
     r = run(b, "mkt", "x", {"type": "human", "words": "x"})
     aid = r["proposals"][0]
-    from maind import jobs
+    from maind import monitor
     with open(b.path, "a") as f:  # a real worker, as a plain process (the queue: DESIGN §6, background work)
         f.write('\n[background]\nsystemd = "off"\nmin_free = "1M"\n')
     b = manifest.load(b.path)
     assert main(["--brain", str(b.path), "approve", aid]) == 0
-    [job] = jobs.listing(b.state, "queued")
+    [job] = monitor.listing(b.state, "queued")
     assert job["kind"] == "deliver" and job["args"] == {"id": aid}
-    assert jobs.work(b) == 1
+    assert monitor.work(b) == 1
     d = State(b.state).approval(aid)[0].get("delivery") or {}
-    assert d.get("state") == "sent", jobs.log_path(b.state, job["id"]).read_text()
-    assert jobs.get(b.state, job["id"])["state"] == "done"
+    assert d.get("state") == "sent", monitor.log_path(b.state, job["id"]).read_text()
+    assert monitor.get(b.state, job["id"])["state"] == "done"
 
 
 def test_brief_tells_each_outcome_once_and_session_start_stays_quiet(brain, tmp_path, capsys):
@@ -836,10 +836,10 @@ def test_declined_means_never_asked_again(brain):
     from maind.view import build_prompt
     st = State(brain.state)
     first = st.propose({"kind": "action", "doer": "human", "origin": {"type": "agent", "from": "mkt"},
-                        "text": "Dave updates the X bio:  I test agents."})
+                        "text": "Sam updates the bio:  I test agents."})
     st.decide(first, "declined", "not required", by="human")
     again = st.propose({"kind": "action", "doer": "human", "origin": {"type": "agent", "from": "mkt"},
-                        "text": "dave updates the X bio: I test agents."})
+                        "text": "sam updates the bio: I test agents."})
     assert st.pending() == []  # the repeat never becomes a card
     item, _ = st.approval(again)
     assert item["status"] == "declined" and item["decided_by"] == "rule:declined-before" and first in item["note"]

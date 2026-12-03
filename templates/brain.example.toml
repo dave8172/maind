@@ -191,14 +191,18 @@ owner = "sales"
 # per_day = 5
 # hold_if = ["call", "meeting"]
 
-# Background work (DESIGN §6): one queue per brain, one job at a time, each in its own memory-capped
-# systemd unit; the worker waits for min_free before a job starts. All optional; these are the defaults.
+# Background work (DESIGN §6): each job has its own queue; one monitor per brain hands each queue its next
+# step as memory allows, each step in its own memory-capped systemd unit. All optional; these are the defaults.
 # [background]
-# memory_high = "700M"     # a job is slowed above this
+# memory_high = "700M"     # a step is slowed above this
 # memory_max = "1G"        # and stopped above this
 # swap_max = "512M"
 # max_runtime = "3h"
+# min_free = "700M"        # free memory the machine needs before a step starts (default: memory_high)
+# parallel = 1             # steps of different jobs at once (one per job, always); raise it on a bigger machine
+# harden = false           # systemd hardening per step: system read-only but the brain's folders, no new privileges
 # systemd = "auto"         # system as root, the user's manager otherwise, "off" for plain detached processes
-# task_budget_usd = 2.0    # defaults for maind task start
-# task_steps = 30
-# task_hours = 12
+# run_budget_usd = 2.0     # defaults for each run of maind job start
+# run_steps = 30
+# run_hours = 12
+# learn_after = 5          # a routine's emails approved this often, none declined: maind offers a standing rule

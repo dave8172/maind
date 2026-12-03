@@ -172,18 +172,29 @@ class JudgeVerdict(Strict):
     reasons: list[str] = Field(default_factory=list, max_length=8)
 
 
-class TaskStep(Strict):
+class PlanStep(Strict):
     agent: str = Field(max_length=40, description="a department or reader from the list; never the orchestrator")
     task: str = Field(max_length=2000, description="self-contained: the agent sees its own sections, not this plan")
     why: str = Field(max_length=300)
+    answers: list[str] = Field(default_factory=list, max_length=5,
+                               description="ids of open asks (m-...) from this run that this step answers")
 
 
-class TaskPlan(Strict):
-    """What the orchestrator returns when it plans a background task's next steps (DESIGN §6, background work)."""
-    steps: list[TaskStep] = Field(default_factory=list, max_length=5, description="the next steps, run in this order")
+class RunPlan(Strict):
+    """What the orchestrator returns when it plans a job run's next steps (DESIGN §6, background work)."""
+    steps: list[PlanStep] = Field(default_factory=list, max_length=5, description="the next steps, run in this order")
     done: bool = Field(description="true when the goal is met or no honest way is left; then no steps")
+    waiting: bool = Field(default=False, description="true when nothing more can be done until the owner answers "
+                                                     "cards or clears a flag; then no steps. The run goes on when they do")
     summary: str = Field(max_length=3000, description="for the owner when they're back: done so far, what waits for "
                                                        "them (card ids), what failed and why")
+
+
+class RoutineReview(Strict):
+    """A routine's closed loop: after each run, the orchestrator rewrites the routine's playbook from what happened."""
+    playbook: str = Field(max_length=6000, description="the whole playbook, rewritten: how to run this routine well, "
+                                                        "what worked, what failed and what to try instead")
+    changes: list[str] = Field(default_factory=list, max_length=8, description="one line per change, for the owner")
 
 
 # ---------- the manifest ----------
@@ -298,7 +309,7 @@ SIZE = r"^\d+(\.\d+)?[KMGT]?$"
 
 
 class Background(Strict):
-    """The brain's background queue (DESIGN §6, background work): limits per job, how jobs start, task defaults."""
+    """Background work (DESIGN §6): each step's limits, how steps start, the monitor, a job run's defaults."""
     memory_high: str = Field(default="700M", pattern=SIZE, description="a job is slowed above this (systemd MemoryHigh)")
     memory_max: str = Field(default="1G", pattern=SIZE, description="a job is stopped above this (systemd MemoryMax)")
     swap_max: str = Field(default="512M", pattern=SIZE, description="swap a job may use (systemd MemorySwapMax)")
@@ -309,9 +320,15 @@ class Background(Strict):
                                                                                           "otherwise, off without systemd")
     lock: str | None = Field(default=None, description="the worker's lock file; brains sharing one share a queue order")
     max_attempts: int = Field(default=2, ge=1, le=5)
-    task_budget_usd: float = Field(default=2.0, ge=0)
-    task_steps: int = Field(default=30, ge=1, le=300)
-    task_hours: float = Field(default=12, gt=0, le=72)
+    parallel: int = Field(default=1, ge=1, le=16, description="steps of different jobs that may run at once, memory "
+                                                               "permitting (one step per job at a time, always)")
+    harden: bool = Field(default=False, description="run each step with systemd hardening: the system read-only except "
+                                                    "the brain's own folders, no new privileges, no devices")
+    run_budget_usd: float = Field(default=2.0, ge=0, description="USD a job's run may spend (planning + steps)")
+    run_steps: int = Field(default=30, ge=1, le=300)
+    run_hours: float = Field(default=12, gt=0, le=72)
+    learn_after: int = Field(default=5, ge=2, le=50, description="a routine's emails approved unchanged this many "
+                                                                "times, none declined, and maind offers a standing rule")
 
 
 class Manifest(Strict):

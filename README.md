@@ -110,10 +110,13 @@ maind status [--brief]           # suspended agents, held items, approvals, asks
 maind show <id>                  # a held item (escaped) or an approval card (the exact payload)
 maind approve <id> · maind decline <id> [reason]        # your word only
 maind clear <agent> --release <q-…> --drop <q-…>        # your word only
-maind brief [mail|jobs]          # outcomes of sends, jobs and tasks, each told once
-maind task start "<your words>" [--budget 2 --steps 30 --hours 12]   # hand over a long task; close the session
-maind job add [--free 1G] -- <command>                  # queue your own command (cron too): one job at a time, memory-capped
-maind job list · maind job install [--user]            # the queue; start its worker whenever a job waits (systemd)
+maind brief [mail|jobs]          # outcomes of sends and job runs, each told once
+maind job start <job> --once|--routine "<your words>" [--budget 2 --steps 30 --hours 12]   # hand work over; close the session
+maind job run <routine>          # a routine again (on demand or from cron); it rewrites its playbook after each run
+maind job start <job> --once|--routine --command -- <program> [args]   # your own command as a job (cron too)
+maind job list · show <job|run> · playbook <job> · stop|resume <run>  # jobs, their runs, logs, cards and traces
+maind job queue · maind job install [--user]   # the steps; start the monitor whenever a step waits (systemd)
+maind notices                    # what's new for you since you last heard (wire into a prompt hook)
 maind table <db> --dump          # a table's text dump for git
 maind form read <url>            # a web form's fields and typed answers schema (reads only)
 maind vault ask <keys…> --why "…"                       # your details, asked on a one-time secure page, encrypted

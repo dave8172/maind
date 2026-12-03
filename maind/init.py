@@ -139,7 +139,7 @@ charter = "agents/{orch}.md"
 
 
 def _merge_settings(path: Path, cmd: str, manifest: Path) -> list[str]:
-    """Add the SessionStart status line and approval prompts; keep everything else."""
+    """Add the SessionStart status line, the prompt-time notices and approval prompts; keep everything else."""
     data = json.loads(path.read_text()) if path.is_file() else {}
     done = []
     perms = data.setdefault("permissions", {})
@@ -153,6 +153,11 @@ def _merge_settings(path: Path, cmd: str, manifest: Path) -> list[str]:
     if not any(h.get("command") == line for e in starts for h in e.get("hooks", [])):
         starts.append({"hooks": [{"type": "command", "command": line, "timeout": 15}]})
         done.append("SessionStart: maind status --brief")
+    line = f"{cmd} --brain {manifest} notices"  # while a session is open: what's new for the owner, said once
+    prompts = data["hooks"].setdefault("UserPromptSubmit", [])
+    if not any(h.get("command") == line for e in prompts for h in e.get("hooks", [])):
+        prompts.append({"hooks": [{"type": "command", "command": line, "timeout": 10}]})
+        done.append("UserPromptSubmit: maind notices")
     if done:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(data, indent=2) + "\n")

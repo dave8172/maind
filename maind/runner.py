@@ -166,7 +166,7 @@ def _run_claude(st: State, agent, prompt: str, task: str, view: Path, rd: Path, 
     (rd / "settings.json").write_text(json.dumps(settings))
     cmd = ["claude", "-p", "--restricted", "--strict-mcp-config", "--tools", ",".join(agent.tools),
            "--permission-mode", "dontAsk", "--no-session-persistence", "--model", model or agent.model,
-           "--settings", str(rd / "settings.json"), "--output-format", "json",
+           "--settings", str(rd / "settings.json"), "--output-format", "stream-json", "--verbose",
            "--json-schema", json.dumps(Reply.model_json_schema()), "--append-system-prompt", prompt]
     if mcp_config:
         cmd += ["--mcp-config", mcp_config]
@@ -176,15 +176,34 @@ def _run_claude(st: State, agent, prompt: str, task: str, view: Path, rd: Path, 
         raw = p.stdout
     except subprocess.TimeoutExpired:
         raw, p = "", None
-    (rd / "output.json").write_text(raw or "")
+    (rd / "trace.jsonl").write_text(raw or "")  # the full trace: every message and tool call, kept in state
     if p is not None and p.stderr:
         (rd / "stderr.txt").write_text(p.stderr[-5000:])
-    try:
-        out = json.loads(raw)
-    except Exception as e:  # noqa: BLE001
-        return None, None, str(e)
+    out = claude_result(raw)
+    if out is None:
+        return None, None, "no result in its output" + (" (timed out)" if p is None else "")
+    (rd / "output.json").write_text(json.dumps(out))
     so = out.get("structured_output")
     return so, out.get("total_cost_usd"), None if so is not None else "no structured output"
+
+
+def claude_result(raw: str) -> dict | None:
+    """The result of `claude -p`: one JSON object (--output-format json) or the last `result` event of a stream."""
+    raw = (raw or "").strip()
+    try:
+        out = json.loads(raw)
+        if isinstance(out, dict):
+            return out
+    except ValueError:
+        pass
+    for line in reversed(raw.splitlines()):
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(e, dict) and e.get("type") == "result":
+            return e
+    return None
 
 
 # ---------- the run ----------

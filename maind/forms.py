@@ -729,10 +729,12 @@ def fill(root: Path, d: dict, out: Path, submit: bool) -> dict:
 
 
 def start(st, aid: str, brain_path: Path) -> Path:
-    """After the human approves: queue the fill on the brain's background queue. Returns its log."""
-    from . import jobs, manifest
-    job = jobs.enqueue(manifest.load(Path(brain_path)), "deliver", {"id": aid}, name="form")
-    return jobs.log_path(st.root, job["id"])
+    """After the human approves: queue the fill on its job's queue (the monitor runs it). Returns its log."""
+    from . import jobs, manifest, monitor
+    item, _ = st.approval(aid)
+    job, run = jobs.job_of_card(st.root, item)
+    step = monitor.enqueue(manifest.load(Path(brain_path)), "deliver", {"id": aid}, job=job, run=run, name="form")
+    return monitor.log_path(st.root, step["id"])
 
 
 def _now() -> str:

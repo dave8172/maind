@@ -240,6 +240,7 @@ def after_decision(st: State, b, item: dict) -> str:
     left = waiting(st, item["run"])
     if left:
         return f"run {item['run']} resumes once these are decided too: {', '.join(left)}"
-    from . import jobs
-    job = jobs.enqueue(b, "resume", {"run": item["run"]}, jid=f"j-resume-{item['run']}", name="resume")
-    return f"resuming run {item['run']} in the background ({job['id']}) · log: {jobs.log_path(st.root, job['id'])}"
+    from . import jobs, monitor
+    job, jrun = jobs.job_of_card(st.root, item)
+    step = monitor.enqueue(b, "resume", {"run": item["run"]}, job=job, run=jrun, sid=f"s-resume-{item['run']}", name="resume")
+    return f"resuming run {item['run']} in the background ({step['id']}) · log: {monitor.log_path(st.root, step['id'])}"

@@ -232,8 +232,8 @@ def test_only_the_pydantic_runner_resumes(b):
 
 
 def test_cli_cards_decisions_and_background_resume(b, monkeypatch, capsys):
-    from maind import jobs
-    started = lambda: [j["args"]["run"] for j in jobs.listing(b.state, "queued") if j["kind"] == "resume"]
+    from maind import monitor
+    started = lambda: [j["args"]["run"] for j in monitor.listing(b.state, "queued") if j["kind"] == "resume"]
     r, _ = paused_run(b, [door_call(tcid="d1"), door_call(dict(POST, text="Hi b@acme.example"), "d2")], {"answer": "x"})
     a1, a2 = r["proposals"]
     brain = ["--brain", str(b.path)]

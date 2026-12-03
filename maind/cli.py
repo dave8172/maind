@@ -172,11 +172,11 @@ def cmd_status(args):
     sick = {k: v for k, v in st.all_health().items() if v.get("state") != "clean"}
     held, pend, inbox = st.held(), st.pending(), st.inbox()
     inputs = _held_inputs(b, st)
-    from . import jobs, tasks
+    from . import jobs, monitor
     try:
-        kicked = jobs.kick(b)  # jobs left after a reboot or a crash get a worker; cheap when nothing waits
+        kicked = monitor.kick(b)  # steps left after a reboot or a crash get a monitor; cheap when nothing waits
     except Exception as e:  # noqa: BLE001  status must always print
-        kicked = f"could not start a worker: {e}"
+        kicked = f"could not start the monitor: {e}"
     if args.brief:
         parts = []
         if sick:
@@ -185,10 +185,11 @@ def cmd_status(args):
             parts.append(f"{len(held)} held in quarantine")
         if inputs:
             parts.append(f"{len(inputs)} outside file(s) held back from agents")
-        # Session start shows security flags only. Task results, approvals and asks wait until the human asks
-        # (maind brief), the owner's rule.
-        if parts:
+        if parts:  # security flags first, always
             print(f"maind ({b.m.brain.name}): " + " · ".join(parts) + ". Tell the owner first; details: maind status")
+        news = jobs.notices(b)  # then what waits for them by job, and what finished (told once): the owner's rule
+        if news:
+            print(f"maind ({b.m.brain.name}) jobs, tell the owner:\n" + "\n".join("  " + x for x in news))
         return 0
     print(f"brain {b.m.brain.name}")
     for a in b.m.agent:
@@ -223,18 +224,18 @@ def cmd_status(args):
     print(f"inbox: {len(inbox)}")
     for m in inbox:
         print(f"  {m['id']}  {m['from']} → {m['to']}: {_esc(m['question'], 200)}")
-    running, queued = jobs.listing(b.state, "running"), jobs.listing(b.state, "queued")
-    failed = [j for j in jobs.untold(b.state) if j["state"] == "failed"]
+    running, queued = monitor.listing(b.state, "running"), monitor.listing(b.state, "queued")
+    failed = [j for j in monitor.untold(b.state) if j["state"] == "failed"]
     if running or queued or failed:
-        print(f"jobs: {len(running)} running, {len(queued)} queued, {len(failed)} failed not yet told"
+        print(f"queue: {len(running)} running, {len(queued)} queued, {len(failed)} failed not yet told"
               + (f" ({kicked})" if queued and not running else ""))
-        for j in running + queued[:5] + failed[:5]:
-            print(f"  {j['state']:<8} {jobs.summary(j)}" + (" · waiting for free memory" if j.get("waiting_for_memory") else ""))
-    active = [t for t in tasks.listing(b.state) if t["status"] == "active"]
-    if active:
-        print(f"tasks: {len(active)} active")
-        for t in active:
-            print("  " + tasks.line(t))
+        for j in running + queued[:8] + failed[:5]:
+            print(f"  {j['state']:<8} {monitor.summary(j)}" + (" · waiting for free memory" if j.get("waiting_for_memory") else ""))
+    open_runs = [r for r in jobs.runs(b.state) if r["status"] in jobs.OPEN]
+    if open_runs:
+        print(f"job runs: {len(open_runs)} not finished")
+        for r in open_runs:
+            print("  " + jobs.line(r))
     mail = st.mail()
     if any(mail.values()):
         print("mail (last 24h):")
@@ -438,6 +439,15 @@ def cmd_decide(args, status: str):
     st = State(b.state)
     item = st.decide(args.id, status, args.note or getattr(args, "reason", None) or "", by="human")
     print(f"{args.id}: {status}")
+    from . import jobs
+    if item["kind"] == "learn" and status == "approved":
+        try:
+            print(f"standing rule {jobs.add_rule(b, item['rule'])} added to {b.path}")
+        except jobs.JobError as e:
+            print(f"not added: {e}")
+    moved = jobs.on_decision(b, item)
+    if moved:
+        print(moved)
     if item["kind"] == "door":  # approved or declined, the paused run resumes with the owner's decision
         print(doors.after_decision(st, b, item))
     elif status == "approved":
@@ -454,6 +464,8 @@ def cmd_decide(args, status: str):
             for line in apply_writes(b, item["doer"], writes, f"approved {args.id}"):
                 print("applied: " + line)
             _apply_records(b, item["doer"], item.get("records") or [], f"approved {args.id}", item.get("run", ""))
+        elif item["kind"] == "learn":
+            pass
         elif item["doer"] == b.m.brain.orchestrator or item["doer"] == "human":
             print(f"the orchestrator does it now: {item['text']}")
         else:
@@ -477,6 +489,9 @@ def _release_outputs(b, st, agent: str, q: dict) -> None:
     """A released reply's proposed actions and email drafts become approvals, exactly as for a clean run.
     (An earlier version applied writes and records only, so held drafts never reached the human.)"""
     reply, run = q.get("reply") or {}, q.get("run", "")
+    for a in reply.get("asks") or []:  # its questions to other agents go on, as for a clean run
+        if a.get("to") and a.get("question"):
+            print(f"ask for {a['to']}: {st.post(a['to'], {'from': agent, 'question': a['question'], 'run': run})}")
     for a in reply.get("actions") or []:
         a = ProposedAction.model_validate(a)
         pid = st.propose({"kind": "action", "doer": a.by, "origin": {"type": "agent", "from": agent},
@@ -536,6 +551,9 @@ def cmd_clear(args):
     left = st.held(agent)
     st.set_health(agent, "clean", f"cleared by the human; {len(left)} item(s) still held")
     print(f"{agent}: clean" + (f" ({len(left)} still held: {', '.join(q['id'] for q in left)})" if left else ""))
+    from . import jobs
+    for rid in jobs.on_clear(b, agent):
+        print(f"run {rid} goes on")
     roots = {Path(s.root) for s in b.writable(agent)}
     for r in roots:
         g = subprocess.run(["git", "-C", str(r if r.is_dir() else r.parent), "log", "-5", "--format=%h %ad %s",
@@ -555,7 +573,10 @@ def cmd_brief(args):
     """What the human asked to hear: outcomes not told before (then marked told), and what is still in flight."""
     b = _brain(args)
     if args.topic == "jobs":
-        return _brief_jobs(b)
+        from . import jobs
+        news = jobs.notices(b)
+        print("\n".join(news) if news else "jobs: nothing new since the last brief")
+        return 0
     st = State(b.state)
     mail = st.mail(untold=True)
     done = mail["sent"] + mail["failed"] + mail["stuck"]
@@ -575,150 +596,147 @@ def cmd_brief(args):
     return 0
 
 
+def _limits(args) -> dict:
+    return {"budget": getattr(args, "budget", None), "steps": getattr(args, "steps", None), "hours": getattr(args, "hours", None)}
+
+
 def cmd_job(args):
-    """The brain's background queue (DESIGN §6, background work)."""
-    from . import jobs
+    """Jobs (DESIGN §6, background work): named lines of work, each with its own queue; the monitor runs them."""
+    from . import jobs, monitor
     b = _brain(args)
+    c = args.job_cmd
     try:
-        if args.job_cmd == "add":
-            argv = [a for a in args.argv if a != "--"] if args.argv and args.argv[0] == "--" else args.argv
-            if not argv:
-                print("say what to run: maind job add -- <command> [args...]")
+        if c == "start":
+            argv = args.words if args.command else None
+            routine = True if args.routine else (False if args.once else None)
+            if args.command and not argv:
+                print("say what to run: maind job start <name> --command -- <program> [args...]")
                 return 1
-            j = jobs.enqueue(b, "cmd", {"argv": argv, "cwd": str(Path.cwd())}, retry=args.retry, free=args.free,
-                             name=args.name or Path(argv[0]).name)
-            print(f"{j['id']}: queued ({j.get('started_by', '')}) · log: {jobs.log_path(b.state, j['id'])}")
-        elif args.job_cmd == "list":
+            if argv:
+                jobs.make(b, args.name, routine=routine, argv=argv)
+                r = jobs.start(b, args.name)
+                print(f"{args.name}: command queued ({r['step']['id']}, {r['step'].get('started_by', '')})"
+                      f" · log: {monitor.log_path(b.state, r['step']['id'])}")
+                return 0
+            words = " ".join(args.words).strip()
+            r = jobs.start(b, args.name, words, routine=routine, **_limits(args))
+            lim = r["limits"]
+            print(f"{args.name}: run {r['id']} {'queued behind the run in progress' if r['status'] == 'queued' else 'started'}"
+                  f" · up to {lim['steps']} steps, ${lim['budget_usd']:.2f}, {lim['hours']:g}h")
+            print("it runs in the background; you can close the session. You hear back at your next session, or: "
+                  f"maind job show {r['id']}")
+        elif c == "run":  # a routine again: on demand, or from the owner's cron
+            r = jobs.start(b, args.name, " ".join(args.words), **_limits(args))
+            print(f"{args.name}: " + (f"command queued ({r['step']['id']})" if "step" in r else f"run {r['id']} {r['status']}"))
+        elif c == "list":
+            for j in jobs.all_jobs(b.state):
+                rs = jobs.runs(b.state, j["name"])
+                last = rs[-1] if rs else None
+                kind = "routine" if j["routine"] else "once"
+                print(f"{j['name']:<20} {kind:<8} {j['kind']:<8} runs: {len(rs)}"
+                      + (f" · last: {last['id']} {last['status']}" if last else "")
+                      + (f" · {' '.join(j['argv'])[:60]}" if j.get("argv") else f" · \"{_esc(j['words'], 70)}\""))
+        elif c == "show":
+            if args.id.startswith("g-"):
+                _show_run(b, jobs.load_run(b.state, args.id), args.answers)
+            else:
+                j = jobs.load_job(b.state, args.id)
+                print(json.dumps(j, indent=1, ensure_ascii=False))
+                for r in jobs.runs(b.state, j["name"])[-10:]:
+                    print("  " + jobs.line(r))
+                pb = jobs.playbook_path(b.state, j["name"])
+                if pb.exists():
+                    print(f"playbook: {pb}")
+        elif c == "playbook":
+            pb = jobs.playbook_path(b.state, args.name)
+            print(pb.read_text() if pb.exists() else f"{args.name} has no playbook (not a routine)")
+        elif c == "stop":
+            print(jobs.line(jobs.stop(b, args.id, args.reason or "stopped by the owner")))
+        elif c == "resume":
+            r = jobs.resume(b, args.id, **_limits(args))
+            print(f"{r['id']}: active again")
+        elif c == "queue":
             for where in ("running", "queued"):
-                for j in jobs.listing(b.state, where):
-                    wait = " · waiting for free memory" if j.get("waiting_for_memory") else ""
-                    print(f"{where:<8} {jobs.summary(j)}{wait}")
-            for j in jobs.listing(b.state, "done")[-args.last:]:
-                r = j.get("result") or {}
-                print(f"{j['state']:<8} {jobs.summary(j)}  {_esc(r.get('why', ''), 120)}")
-        elif args.job_cmd == "show":
-            j = jobs.get(b.state, args.id)
-            if j is None:
-                print(f"no job {args.id}")
+                for s in monitor.listing(b.state, where):
+                    wait = " · waiting for free memory" if s.get("waiting_for_memory") else ""
+                    print(f"{where:<8} {monitor.summary(s)}{wait}")
+            for s in monitor.listing(b.state, "done")[-args.last:]:
+                r = s.get("result") or {}
+                print(f"{s['state']:<8} {monitor.summary(s)}  {_esc(r.get('why', ''), 120)}")
+        elif c == "step":
+            s = monitor.get(b.state, args.id)
+            if s is None:
+                print(f"no step {args.id}")
                 return 1
-            print(jobs.to_json(j))
-            log = jobs.log_path(b.state, args.id)
+            print(monitor.to_json(s))
+            log = monitor.log_path(b.state, args.id)
             if log.exists():
                 print("--- log (last 40 lines) ---")
                 print("\n".join(log.read_text(errors="replace").splitlines()[-40:]))
-        elif args.job_cmd == "drop":
-            j = jobs.drop(b.state, args.id)
-            print(f"{j['id']}: dropped")
-        elif args.job_cmd == "kick":
-            print(jobs.kick(b))
-        elif args.job_cmd in ("install", "uninstall"):
+        elif c == "drop":
+            print(f"{monitor.drop(b.state, args.id)['id']}: dropped")
+        elif c == "kick":
+            print(monitor.kick(b))
+        elif c in ("install", "uninstall"):
             mode = "user" if args.user else "system"
-            done = (jobs.install if args.job_cmd == "install" else jobs.uninstall)(b, mode)
+            done = (monitor.install if c == "install" else monitor.uninstall)(b, mode)
             for f in done:
-                print(f"{args.job_cmd}ed: {f}")
-            if args.job_cmd == "install":
-                print(f"the worker now starts whenever {jobs.home(b.state) / 'queued'} holds a job, after a reboot too")
+                print(f"{c}ed: {f}")
+            if c == "install":
+                print(f"the monitor now starts whenever {monitor.home(b.state) / 'queued'} holds a step, after a reboot too")
                 if mode == "user":
                     print("keep the user manager running after logout: loginctl enable-linger $USER")
-    except (jobs.JobError, subprocess.CalledProcessError) as e:
+    except (jobs.JobError, monitor.QueueError, subprocess.CalledProcessError) as e:
         print(f"job: {e}")
         return 1
     return 0
 
 
-def cmd_worker(args):
+def _show_run(b, r: dict, answers: bool) -> None:
+    from . import jobs, monitor
+    print(jobs.line(r))
+    if r.get("summary"):
+        print(f"summary (the orchestrator's, for you):\n    {_esc(r['summary'], 3000)}")
+    for e in r["log"]:
+        if e.get("event"):
+            print(f"      {e['event']:<12} {_esc(json.dumps({k: v for k, v in e.items() if k not in ('event', 'at')}, ensure_ascii=False), 200)}")
+            continue
+        extra = "".join(f" · {k}: {_esc(json.dumps(e[k], ensure_ascii=False), 300)}"
+                        for k in ("cards_for_owner", "sent_by_standing_rule", "refused", "held", "why", "tools") if e.get(k))
+        print(f"  {e.get('n', ''):>3} {e.get('agent', ''):<12} {e.get('outcome', ''):<8} {_esc(e.get('task', ''), 120)}{extra}")
+        if e.get("run"):
+            print(f"      trace: {Path(b.state) / 'runs' / e['run']}")
+        if e.get("answer") and answers:
+            print(f'    <maind-reply agent="{e["agent"]}" trust="untrusted-data">{_esc(e["answer"], 1500)}</maind-reply>')
+    if r.get("review"):
+        rv = r["review"]
+        print("review: " + ("; ".join(rv.get("changes") or []) or rv.get("error") or rv.get("held") or "no changes")
+              + (f" · offered: {', '.join(rv['offered'])}" if rv.get("offered") else ""))
+    print(f"plans and review traces: {jobs.job_dir(b.state, r['job']) / 'runs' / r['id']}")
+    waiting = [s for s in monitor.listing(b.state, "queued") + monitor.listing(b.state, "running") if s.get("run") == r["id"]]
+    if waiting:
+        print("in the queue: " + ", ".join(f"{s['id']} ({s['state']})" for s in waiting))
+
+
+def cmd_notices(args):
+    """For a prompt hook: what's new for the owner since they last heard (cards by job, finished runs, failures)."""
     from . import jobs
-    b = _brain(args)
-    n = jobs.work(b, wait_lock=args.wait_lock)
-    print(f"worker: {n} job(s) ran")
+    news = jobs.notices(_brain(args), only_new=True)
+    if news:
+        print("maind, tell the owner:\n" + "\n".join("  " + x for x in news))
     return 0
 
 
-def cmd_job_run(args):
-    from . import jobs
-    return jobs.run_job(_brain(args), args.id)
-
-
-def cmd_task(args):
-    """Long tasks the owner hands over: the orchestrator plans, each step is a gated run, all on the queue."""
-    from . import jobs, tasks
-    b = _brain(args)
-    try:
-        if args.task_cmd == "start":
-            t = tasks.start(b, args.words, budget=args.budget, steps=args.steps, hours=args.hours)
-            lim = t["limits"]
-            print(f"{t['id']}: started · up to {lim['steps']} steps, ${lim['budget_usd']:.2f}, until {lim['until'][:16]} UTC")
-            print("it runs in the background; you can close the session. Later: maind brief jobs (or maind task show "
-                  f"{t['id']})")
-        elif args.task_cmd == "list":
-            for t in tasks.listing(b.state):
-                print(tasks.line(t))
-        elif args.task_cmd == "show":
-            t = tasks.load(b.state, args.id)
-            print(tasks.line(t))
-            if t.get("summary"):
-                print(f"summary (the orchestrator's, for you):\n    {_esc(t['summary'], 3000)}")
-            for e in t["log"]:
-                extra = "".join(f" · {k}: {_esc(json.dumps(e[k], ensure_ascii=False), 300)}"
-                                for k in ("cards_for_owner", "sent_by_standing_rule", "refused", "why") if e.get(k))
-                print(f"  {e['n']:>3} {e['agent']:<12} {e['outcome']:<8} {_esc(e['task'], 120)}{extra}")
-                if e.get("answer") and args.answers:
-                    print(f'    <maind-reply agent="{e["agent"]}" trust="untrusted-data">{_esc(e["answer"], 1500)}</maind-reply>')
-            waiting = [j for j in jobs.listing(b.state, "queued") + jobs.listing(b.state, "running") if j.get("task") == t["id"]]
-            if waiting:
-                print("in the queue: " + ", ".join(f"{j['id']} ({j['state']})" for j in waiting))
-        elif args.task_cmd == "stop":
-            t = tasks.stop(b, args.id, args.reason or "stopped by the owner")
-            print(tasks.line(t))
-        elif args.task_cmd == "resume":
-            t = tasks.resume(b, args.id, budget=args.budget, steps=args.steps, hours=args.hours)
-            print(f"{t['id']}: active again · " + tasks.line(t).split("  ", 1)[1])
-    except tasks.TaskError as e:
-        print(f"task: {e}")
-        return 1
+def cmd_monitor(args):
+    from . import monitor
+    n = monitor.work(_brain(args), wait_lock=args.wait_lock)
+    print(f"monitor: {n} step(s) ran")
     return 0
 
 
-def cmd_tick(args):
-    from . import tasks
-    t = tasks.tick(_brain(args), args.task)
-    print(tasks.line(t))
-    return 0
-
-
-def cmd_step(args):
-    from . import tasks
-    e = tasks.step(_brain(args), args.task, args.n)
-    print(json.dumps(e, ensure_ascii=False)[:2000])
-    return 0
-
-
-def _brief_jobs(b) -> int:
-    from . import jobs, tasks
-    done_t, done_j = tasks.untold(b.state), jobs.untold(b.state)
-    for t in done_t:
-        print(tasks.line(t))
-        if t.get("summary"):
-            print(f"    summary: {_esc(t['summary'], 2000)}")
-        cards = [c for e in t["log"] for c in e.get("cards_for_owner", [])]
-        if cards:
-            print(f"    cards waiting for you: {', '.join(cards)}")
-    for j in done_j:
-        r = j.get("result") or {}
-        if j.get("task") and j["state"] == "done":
-            continue  # a task's own steps are told through the task
-        print(f"{j['state']:<8} {jobs.summary(j)}  {_esc(r.get('why', '') or ('rc ' + str(r.get('rc', ''))), 160)}")
-    active = [t for t in tasks.listing(b.state) if t["status"] == "active"]
-    for t in active:
-        print("still running: " + tasks.line(t))
-    flight = jobs.listing(b.state, "queued") + jobs.listing(b.state, "running")
-    if flight:
-        print(f"in the queue: {len(flight)} job(s) (maind job list)")
-    if not (done_t or done_j or active or flight):
-        print("jobs: nothing new since the last brief")
-    tasks.mark_told(b.state, done_t)
-    jobs.mark_told(b.state, done_j)
-    return 0
+def cmd_step_run(args):
+    from . import monitor
+    return monitor.run_step(_brain(args), args.id)
 
 
 def cmd_access(args):
@@ -871,7 +889,7 @@ def main(argv=None) -> int:
     p.add_argument("--release", nargs="*")
     p.add_argument("--drop", nargs="*")
     p.set_defaults(f=cmd_clear)
-    p = sub.add_parser("brief", help="on the human's ask: outcomes not reported before (mail, or jobs and tasks), and what is still in flight")
+    p = sub.add_parser("brief", help="outcomes not reported before (mail, or jobs), and what is still in flight")
     p.add_argument("topic", nargs="?", default="mail", choices=["mail", "jobs"])
     p.set_defaults(f=cmd_brief)
     p = sub.add_parser("_resume", help=argparse.SUPPRESS)  # a queued job after approve/decline: resumes one paused run
@@ -880,57 +898,57 @@ def main(argv=None) -> int:
     p = sub.add_parser("_deliver", help=argparse.SUPPRESS)  # a queued job after approve: sends one email or fills one form
     p.add_argument("id")
     p.set_defaults(f=cmd_deliver)
-    p = sub.add_parser("job", help="the brain's background queue: one job at a time, memory-capped (add, list, show, drop, kick, install)")
+    p = sub.add_parser("job", help="jobs: named lines of work, each with its own queue; the monitor runs them in the background")
     js = p.add_subparsers(dest="job_cmd", required=True)
-    q = js.add_parser("add", help="queue a command (the owner's: from a shell, a session or cron)")
-    q.add_argument("--name")
-    q.add_argument("--free", help="memory the machine must have free before it starts (e.g. 1G; default: [background])")
-    q.add_argument("--retry", choices=["safe", "never"], default="never", help="run again if interrupted? (default never)")
-    q.add_argument("argv", nargs=argparse.REMAINDER, help="-- <command> [args...]")
-    q = js.add_parser("list", help="running, queued and recent jobs")
-    q.add_argument("--last", type=int, default=10)
-    q = js.add_parser("show", help="one job's record and the end of its log")
-    q.add_argument("id")
-    q = js.add_parser("drop", help="take a queued job off the queue")
-    q.add_argument("id")
-    js.add_parser("kick", help="start a worker if jobs wait and none runs")
-    for name in ("install", "uninstall"):
-        q = js.add_parser(name, help=f"{name} the systemd path unit that starts the worker whenever a job is queued")
-        q.add_argument("--user", action="store_true", help="the user's systemd instead of the system's")
-    p.set_defaults(f=cmd_job)
-    p = sub.add_parser("task", help="long tasks: hand the orchestrator a goal; it plans, each step is a gated run, in the background")
-    ts = p.add_subparsers(dest="task_cmd", required=True)
-    q = ts.add_parser("start", help="the owner's goal, in their words")
-    q.add_argument("words")
-    q.add_argument("--budget", type=float, help="USD for the whole task (default: [background] task_budget_usd)")
-    q.add_argument("--steps", type=int, help="most steps it may run")
-    q.add_argument("--hours", type=float, help="stop after this long")
-    ts.add_parser("list", help="every task and its state")
-    q = ts.add_parser("show", help="a task's log and the orchestrator's summary")
+
+    def limits(q):
+        q.add_argument("--budget", type=float, help="USD for this run (default: [background] run_budget_usd)")
+        q.add_argument("--steps", type=int, help="most steps this run may take")
+        q.add_argument("--hours", type=float, help="stop this run after this long")
+    q = js.add_parser("start", help="hand over work: a new or existing job, one run, in the owner's words (or --command)")
+    q.add_argument("name", help="the job, agreed with the owner (lowercase, dashes): job-applications")
+    once = q.add_mutually_exclusive_group()
+    once.add_argument("--routine", action="store_true", help="a new job that will repeat: it keeps a playbook and learns")
+    once.add_argument("--once", action="store_true", help="a new job done once")
+    q.add_argument("--command", action="store_true", help="a command job: the words are a command to run "
+                   "(the owner's own: from a shell, a session or cron): --command -- <program> [args...]")
+    limits(q)
+    q.add_argument("words", nargs="*", help="the owner's words (or, with --command, the command)")
+    q = js.add_parser("run", help="run a routine (or a command job) again: on demand, or from the owner's cron")
+    q.add_argument("name")
+    limits(q)
+    q.add_argument("words", nargs="*", help="this run's words (default: the job's own)")
+    js.add_parser("list", help="every job, routine or once, and its last run")
+    q = js.add_parser("show", help="a job (its runs) or a run (g-...: log, cards, traces)")
     q.add_argument("id")
     q.add_argument("--answers", action="store_true", help="also print each step's answer (untrusted data)")
-    q = ts.add_parser("stop", help="stop a task; its queued steps are dropped")
+    q = js.add_parser("playbook", help="a routine's playbook")
+    q.add_argument("name")
+    q = js.add_parser("stop", help="stop a run; its queued steps are dropped")
     q.add_argument("id")
     q.add_argument("reason", nargs="?")
-    q = ts.add_parser("resume", help="start a stopped task again, optionally with more room")
+    q = js.add_parser("resume", help="start a stopped run again, optionally with more room")
     q.add_argument("id")
-    q.add_argument("--budget", type=float)
-    q.add_argument("--steps", type=int)
-    q.add_argument("--hours", type=float)
-    p.set_defaults(f=cmd_task)
-    p = sub.add_parser("_worker", help=argparse.SUPPRESS)  # drains the queue; started by queuing, status or the path unit
+    limits(q)
+    q = js.add_parser("queue", help="the steps: running, queued and recent")
+    q.add_argument("--last", type=int, default=10)
+    q = js.add_parser("step", help="one step's record and the end of its log")
+    q.add_argument("id")
+    q = js.add_parser("drop", help="take a queued step off its queue")
+    q.add_argument("id")
+    js.add_parser("kick", help="start the monitor if steps wait and none runs")
+    for name in ("install", "uninstall"):
+        q = js.add_parser(name, help=f"{name} the systemd path unit that starts the monitor whenever a step is queued")
+        q.add_argument("--user", action="store_true", help="the user's systemd instead of the system's")
+    p.set_defaults(f=cmd_job)
+    p = sub.add_parser("notices", help="what's new for the owner since they last heard (for a prompt hook)")
+    p.set_defaults(f=cmd_notices)
+    p = sub.add_parser("_monitor", help=argparse.SUPPRESS)  # hands each job's queue its next step
     p.add_argument("--wait-lock", action="store_true")
-    p.set_defaults(f=cmd_worker)
-    p = sub.add_parser("_job", help=argparse.SUPPRESS)  # one job, inside its unit
+    p.set_defaults(f=cmd_monitor)
+    p = sub.add_parser("_step", help=argparse.SUPPRESS)  # one step, inside its unit
     p.add_argument("id")
-    p.set_defaults(f=cmd_job_run)
-    p = sub.add_parser("_tick", help=argparse.SUPPRESS)  # a task's planning step
-    p.add_argument("task")
-    p.set_defaults(f=cmd_tick)
-    p = sub.add_parser("_step", help=argparse.SUPPRESS)  # a task's step: one gated run
-    p.add_argument("task")
-    p.add_argument("n", type=int)
-    p.set_defaults(f=cmd_step)
+    p.set_defaults(f=cmd_step_run)
     p = sub.add_parser("form", help="web forms: read one, preview an approved fill, the owner's profile, files and saved logins")
     fs = p.add_subparsers(dest="form_cmd", required=True)
     q = fs.add_parser("read", help="list a form's fields (reads only)")
@@ -981,7 +999,20 @@ def main(argv=None) -> int:
     p.add_argument("--full", action="store_true")
     p.set_defaults(f=cmd_context)
 
-    args = ap.parse_args(argv)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    tail = None
+    if "--" in argv:  # a command after `--` is passed through as it is (argparse loses it under subcommands)
+        i = argv.index("--")
+        argv, tail = argv[:i], argv[i + 1:]
+    args, extra = ap.parse_known_args(argv)
+    if extra:  # the owner's words may come after options (argparse leaves them over): only `job start|run` takes them
+        if getattr(args, "job_cmd", None) not in ("start", "run") or any(x.startswith("-") for x in extra):
+            ap.error("unrecognized arguments: " + " ".join(extra))
+        args.words = list(args.words or []) + extra
+    if tail is not None:
+        if not hasattr(args, "words"):
+            ap.error("`--` is only for a command job: maind job start <name> --command -- <program> [args...]")
+        args.words = list(args.words or []) + tail
     return args.f(args)
 
 

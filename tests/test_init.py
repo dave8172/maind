@@ -33,6 +33,7 @@ def test_init_merges_claude_settings_without_losing_rules(tmp_path):
     assert any(r.endswith("approve:*)") for r in s["permissions"]["ask"])
     cmds = [h["command"] for e in s["hooks"]["SessionStart"] for h in e["hooks"]]
     assert any("status --brief" in c and str(root) in c for c in cmds)
+    assert any(c.endswith(" notices") for e in s["hooks"]["UserPromptSubmit"] for c in [h["command"] for h in e["hooks"]])
 
 
 def test_init_no_claude_leaves_settings_alone(tmp_path):
