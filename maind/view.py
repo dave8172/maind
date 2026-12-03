@@ -10,6 +10,7 @@ from .manifest import Brain
 from .models import Agent
 from .outline import outline
 from .scan import scan_text
+from .state import State
 
 
 def _first_heading(p: Path) -> str:
@@ -128,6 +129,14 @@ def build_prompt(b: Brain, agent: Agent, origin: dict) -> str:
                           "mail tool and then shown to the human with its type, to, subject, `why` and the exact body; only their "
                           "approval sends it, unchanged. A draft that fails the checks comes back to you with the reasons. "
                           "To change the mail tool itself, ask dev.\n")
+    declined = ""
+    gone = State(b.state).declined(agent.name)[-30:]
+    if gone:
+        declined = ("## Declined by the human: never propose these again\n\n"
+                    "The human declined each of these. Declined means never asked again: don't propose it again, reworded or not. "
+                    "A repeat is dropped without a card.\n\n"
+                    + "\n".join(f"- {d['id']} ({d.get('kind')}): {' '.join(str(d.get('text', '')).split())[:200]}"
+                                 + (f" (their words: {d['note'][:120]})" if d.get("note") else "") for d in gone))
     if origin["type"] == "human":
         who = f"The human asked for this, through the orchestrator. Their words: \"{origin['words']}\""
     elif origin["type"] == "approval":
@@ -140,5 +149,6 @@ def build_prompt(b: Brain, agent: Agent, origin: dict) -> str:
         "## Your charter\n\n" + charter,
         "## Core (always loaded)\n\n" + ("\n\n".join(core_parts) or "(none)"),
         PROTOCOL.format(writable=writable, findings_line=findings_line, agents=others, limit=b.m.brain.section_max_chars),
+        *([declined] if declined else []),
         "## Who is asking\n\n" + who,
     ])

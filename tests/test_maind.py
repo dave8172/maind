@@ -830,3 +830,29 @@ def test_a_hold_the_scan_no_longer_makes_drops_off_status(brain, tmp_path, capsy
     (Path(b.section("mail").root) / "bad.txt").write_text("Thanks for applying, we will be in touch.")
     main(["--brain", str(b.path), "status"])
     assert "held back" not in capsys.readouterr().out
+
+
+def test_declined_means_never_asked_again(brain):
+    from maind.view import build_prompt
+    st = State(brain.state)
+    first = st.propose({"kind": "action", "doer": "human", "origin": {"type": "agent", "from": "mkt"},
+                        "text": "Dave updates the X bio:  I test agents."})
+    st.decide(first, "declined", "not required", by="human")
+    again = st.propose({"kind": "action", "doer": "human", "origin": {"type": "agent", "from": "mkt"},
+                        "text": "dave updates the X bio: I test agents."})
+    assert st.pending() == []  # the repeat never becomes a card
+    item, _ = st.approval(again)
+    assert item["status"] == "declined" and item["decided_by"] == "rule:declined-before" and first in item["note"]
+    prompt = build_prompt(brain, brain.agent("mkt"), {"type": "human", "words": "x"})
+    assert "never propose these again" in prompt and first in prompt and "not required" in prompt
+    assert again not in prompt  # only the human's own declines are listed
+    other = st.propose({"kind": "action", "doer": "human", "origin": {"type": "agent", "from": "mkt"}, "text": "A new post"})
+    assert [p["id"] for p in st.pending()] == [other]
+
+
+def test_a_declined_door_call_can_be_asked_again(brain):
+    st = State(brain.state)
+    first = st.propose({"kind": "door", "doer": "mkt", "text": "call the CRM"})
+    st.decide(first, "declined", "", by="human")
+    st.propose({"kind": "door", "doer": "mkt", "text": "call the CRM"})
+    assert len(st.pending()) == 1

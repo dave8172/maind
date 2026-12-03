@@ -82,10 +82,43 @@ class State:
 
     # ---- approvals ----
     def propose(self, item: dict) -> str:
+        """A card for the human. Declined means never asked again: the same proposal declined before is
+        recorded as declined at once, citing the earlier decision, and never shown."""
         aid = new_id("a")
         item = {"id": aid, "at": now(), "status": "pending", **item}
+        before = self._declined_match(item)
+        if before:
+            item.update(status="declined", decided_at=now(), decided_by="rule:declined-before",
+                        note=f"the same proposal was declined as {before['id']}" + (f": {before['note']}" if before.get("note") else ""))
+            self.write(self.root / "approvals" / "done" / f"{aid}.json", item)
+            return aid
         self.write(self.root / "approvals" / "pending" / f"{aid}.json", item)
         return aid
+
+    @staticmethod
+    def _same(text) -> str:
+        return " ".join(str(text or "").lower().split())
+
+    def _declined_match(self, item: dict) -> dict | None:
+        if item.get("kind") == "door" or not self._same(item.get("text")):
+            return None  # a door call is one run's request; its decline goes back to that run
+        key = (item.get("kind"), self._same(item.get("text")))
+        for d in self.declined():
+            if (d.get("kind"), self._same(d.get("text"))) == key:
+                return d
+        return None
+
+    def declined(self, agent: str | None = None) -> list[dict]:
+        """The human's declines (not repeats maind dropped), oldest first; with agent, those it drafted or would do."""
+        out = []
+        for p in sorted((self.root / "approvals" / "done").glob("a-*.json")):
+            it = self.read(p)
+            if not it or it.get("status") != "declined" or it.get("kind") == "door" or it.get("decided_by") != "human":
+                continue
+            if agent and agent not in (it.get("doer"), (it.get("origin") or {}).get("from")):
+                continue
+            out.append(it)
+        return out
 
     def pending(self) -> list[dict]:
         return [self.read(p) for p in sorted((self.root / "approvals" / "pending").glob("a-*.json"))]

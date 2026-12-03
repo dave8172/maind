@@ -116,7 +116,7 @@ The owner closes pending items by choosing, not by typing numbers. After the rep
 Each card:
 
 - **Question:** the item in one self-contained sentence (the owner may see only the card): what it is and what each answer does.
-- **Options:** **Approve** (do it now, or accept the proposal) · **Decline** (drop it; it leaves the brain) · **Later** (keeps it, unchanged). The tool adds a free-text answer: their comment, acted on as their words.
+- **Options:** **Approve** (do it now, or accept the proposal) · **Later** (keeps it, unchanged; asked again next time) · **Decline** (never asked again: it leaves the brain, and `maind decline` keeps agents from proposing it again). The tool adds a free-text answer: their comment, acted on as their words.
 - No tool with options in this host: list the items numbered and ask once.
 
 Then act on each answer in the same session: do the approved ones (each still under its own approval rules: a deploy or deletion the owner approves here counts as that approval), delete the declined lines from the brain, keep the later ones, and record comments where the item lives. Report what each answer changed in one line apiece.
