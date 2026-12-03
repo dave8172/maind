@@ -275,8 +275,11 @@ def test_install_writes_a_path_unit_that_watches_the_queue(b, monkeypatch, tmp_p
 def test_env_file_quotes_and_drops_systemd_variables(b, monkeypatch):
     monkeypatch.setenv("WEIRD", 'a "b" \\ $c')
     monkeypatch.setenv("INVOCATION_ID", "x")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "s-1")
+    monkeypatch.setenv("CLAUDECODE", "1")
     text = jobs.env_file(b).read_text()
     assert 'WEIRD="a \\"b\\" \\\\ $c"' in text and "INVOCATION_ID" not in text and "PYTHONPATH=" in text
+    assert "CLAUDE_CODE_SESSION_ID" not in text and "CLAUDECODE" not in text  # a job outlives the session
 
 
 # ---------- crash recovery ----------

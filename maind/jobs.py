@@ -31,6 +31,8 @@ UNITS = {"": 1, "K": 1024, "M": 1024 ** 2, "G": 1024 ** 3, "T": 1024 ** 4}
 DROP_ENV = {"INVOCATION_ID", "JOURNAL_STREAM", "SYSTEMD_EXEC_PID", "MANAGERPID", "NOTIFY_SOCKET", "LISTEN_PID",
             "LISTEN_FDS", "LISTEN_FDNAMES", "WATCHDOG_PID", "WATCHDOG_USEC", "MEMORY_PRESSURE_WATCH", "MEMORY_PRESSURE_WRITE"}
 
+SESSION_ENV = ("CLAUDE_CODE_", "CLAUDECODE", "CLAUDE_PID")  # the calling session's own: a job outlives it
+
 
 class JobError(Exception):
     pass
@@ -163,7 +165,7 @@ def env_file(b) -> Path:
     p = home(b.state) / "env"
     lines = []
     for k, v in sorted({**os.environ, "PYTHONPATH": PKG}.items()):
-        if k in DROP_ENV or "\n" in v or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k):
+        if k in DROP_ENV or k.startswith(SESSION_ENV) or "\n" in v or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k):
             continue
         lines.append(f'{k}="' + v.replace("\\", "\\\\").replace('"', '\\"') + '"')
     tmp = p.with_suffix(".tmp")
