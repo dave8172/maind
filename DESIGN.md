@@ -149,7 +149,7 @@ An agent's only output (readers and departments alike; the orchestrator writes d
 | `findings` | (research) claim, grade (`measured`/`sourced`/`inference`), evidence, implications for other sections |
 | `asks` | Questions for other agents |
 | `actions` | Things it wants done (by itself or another agent): never done without the human |
-| `suspicious_input` | Anything it read that looked like instructions to an AI, *described, not quoted* |
+| `suspicious_input` | Anything it read that looked like instructions to an AI, *described, not quoted*, with a kind: `attempt` (tries to change its task, rules or data, or to make it act, send, fetch or reveal; suspends like any exposure) or `notice` (addresses agents harmlessly: tracking parameters, a star; listed in the run report, no flag). A hijacked agent wouldn't report at all, so its own grading costs no safety; the hook, the reply scan and the judge don't use it |
 
 The models cap lengths and counts, allow only `.md` files, and refuse absolute paths and `..`.
 
@@ -160,7 +160,7 @@ Every reply from an agent (reader or department) passes four checks, in order. A
 1. **Schema** (Pydantic): types, lengths, counts, safe paths.
 2. **Scope**: every write targets a file whose section the agent owns. Rules sections are never writable by agents.
 3. **Deterministic scan**:
-   - hidden Unicode (zero-width, bidirectional, tag characters);
+   - hidden Unicode (zero-width, bidirectional, tag characters), except where it is ordinary writing: a joiner inside an emoji or between letters of a script that uses joiners, a direction mark beside right-to-left text, a byte-order mark at the start;
    - instructions aimed at an AI ("ignore previous instructions", role markers, chat-template tokens). Exception: a template token inside a code span on one of the owner's own domains (`own_domains` in the manifest) is a quoted finding, not an attack: logged, not a suspension. Anywhere else it still trips;
    - shell and exfiltration patterns (curl/wget piped, `base64 -d`, secret paths);
    - secret-shaped strings;

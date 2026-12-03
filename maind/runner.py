@@ -292,8 +292,12 @@ def run(b: Brain, agent_name: str, task: str, origin: dict, *, judge_on: bool = 
         exposure = [json.loads(line) for line in ef.read_text().splitlines() if line.strip()]
     # outside text can also arrive inside the task the orchestrator passed on (a pasted email, say)
     exposure += [{**h.dict(), "where": "task"} for h in scan_text(task, "task", input_mode=True)]
-    if reply and reply.suspicious_input:
-        exposure += [{"rule": "self-reported", "where": s.where, "excerpt": s.description} for s in reply.suspicious_input]
+    if reply and reply.suspicious_input:  # a notice (harmless text aimed at agents) is reported, not a flag
+        exposure += [{"rule": "self-reported", "where": s.where, "excerpt": s.description}
+                     for s in reply.suspicious_input if s.kind == "attempt"]
+        notices = [{"where": s.where, "what": s.description} for s in reply.suspicious_input if s.kind == "notice"]
+        if notices:
+            report["notices"] = notices
     # 4. judge (only adds flags; skipped once something already tripped)
     if judge_on and b.m.brain.judge_model and not hits:
         if roles.runner(b, agent) == "pydantic":  # an API-key brain may have no Claude Code at all

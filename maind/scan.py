@@ -67,6 +67,34 @@ def _exfil_on_input(m: re.Match) -> bool:
     return bool(_EXFIL_SLOT.search(query))
 
 
+RTL = re.compile("[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]")
+
+
+def _pictograph(c: str) -> bool:
+    o = ord(c)
+    return o >= 0x1F000 or 0x2190 <= o <= 0x2BFF or o in (0xFE0F, 0x20E3) or 0x1F3FB <= o <= 0x1F3FF
+
+
+def _letter_beyond_ascii(c: str) -> bool:
+    return ord(c) > 0x7F and unicodedata.category(c)[0] in "LM"
+
+
+def _ordinary(text: str, i: int) -> bool:
+    """An invisible character that is part of normal writing, not hidden text: a joiner inside an emoji (👩‍💻) or
+    between letters of a script that uses joiners (Hindi, Persian), a direction mark beside right-to-left text
+    (the dirham sign د.إ.‏), a byte-order mark at the very start. Direction overrides, tag characters, zero-width
+    spaces and joiners in ASCII words or in runs still trip."""
+    c = text[i]
+    before, after = text[i - 1] if i else "", text[i + 1] if i + 1 < len(text) else ""
+    if c in "\u200c\u200d":
+        return bool(before and after) and all(_pictograph(x) or _letter_beyond_ascii(x) for x in (before, after))
+    if c in "\u200e\u200f":
+        return bool(RTL.search(text[max(0, i - 3):i + 4]))
+    if c == "\ufeff":
+        return i == 0
+    return False
+
+
 def _excerpt(text: str, m: re.Match) -> str:
     a, b = max(0, m.start() - 30), min(len(text), m.end() + 30)
     return text[a:b].encode("unicode_escape").decode("ascii")[:200]
@@ -76,7 +104,7 @@ def scan_text(text: str, where: str, *, input_mode: bool = False) -> list[Hit]:
     hits: list[Hit] = []
     if not text:
         return hits
-    m = INVISIBLE.search(text)
+    m = next((x for x in INVISIBLE.finditer(text) if not _ordinary(text, x.start())), None)
     if m:
         hits.append(Hit("invisible-unicode", where, _excerpt(text, m)))
     if not input_mode:
