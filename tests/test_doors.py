@@ -232,8 +232,8 @@ def test_only_the_pydantic_runner_resumes(b):
 
 
 def test_cli_cards_decisions_and_background_resume(b, monkeypatch, capsys):
-    started = []
-    monkeypatch.setattr(doors.subprocess, "Popen", lambda cmd, **kw: started.append(cmd))
+    from maind import jobs
+    started = lambda: [j["args"]["run"] for j in jobs.listing(b.state, "queued") if j["kind"] == "resume"]
     r, _ = paused_run(b, [door_call(tcid="d1"), door_call(dict(POST, text="Hi b@acme.example"), "d2")], {"answer": "x"})
     a1, a2 = r["proposals"]
     brain = ["--brain", str(b.path)]
@@ -244,9 +244,9 @@ def test_cli_cards_decisions_and_background_resume(b, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "--- payload (exactly what the door gets) ---" in out and '"text": "Hi b@acme.example"' in out and "sha " in out
     cli.main([*brain, "approve", a1])
-    assert f"resumes once these are decided too: {a2}" in capsys.readouterr().out and started == []
+    assert f"resumes once these are decided too: {a2}" in capsys.readouterr().out and started() == []
     cli.main([*brain, "decline", a2, "wrong person"])
-    assert "resuming run" in capsys.readouterr().out and started[0][-2:] == ["_resume", r["run"]]
+    assert "resuming run" in capsys.readouterr().out and started() == [r["run"]]  # one job on the queue, no process
     st = State(b.state)
     assert st.approval(a2)[0]["note"] == "wrong person" and st.approval(a1)[0]["decided_by"] == "human"
     with pytest.raises(ValueError, match="already approved"):

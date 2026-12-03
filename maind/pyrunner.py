@@ -323,17 +323,23 @@ def judge(b, text: str, model: str, model_obj=None) -> tuple:
     """The gate's judge on an API key (scan.judge's twin for brains that run on pydantic): a tool-less model, the
     same prompt and typed verdict. Returns (verdict, error, cost); any error is a flag, as with scan.judge."""
     import secrets as _secrets
-    from pydantic_ai import Agent as PAgent
-    from pydantic_ai.messages import ModelResponse
     from .models import JudgeVerdict
     from .scan import JUDGE_PROMPT
     boundary = _secrets.token_hex(8)
+    out, err, cost = structured(b, model, JUDGE_PROMPT, f"<<<DATA {boundary}>>>\n{text}\n<<<END DATA {boundary}>>>",
+                                JudgeVerdict, model_obj)
+    return out, (f"judge failed: {err}"[:300] if err else None), cost
+
+
+def structured(b, model: str, system: str, text: str, output_type, model_obj=None) -> tuple:
+    """One tool-less call that returns `output_type`: (output, error, cost). Used by the judge and a task's tick."""
+    from pydantic_ai import Agent as PAgent
+    from pydantic_ai.messages import ModelResponse
     try:
         m = model_obj or model_from_ref(b, model)
-        result = PAgent(m, output_type=JudgeVerdict, system_prompt=JUDGE_PROMPT).run_sync(
-            f"<<<DATA {boundary}>>>\n{text}\n<<<END DATA {boundary}>>>")
+        result = PAgent(m, output_type=output_type, system_prompt=system).run_sync(text)
     except Exception as e:  # noqa: BLE001 - fail closed
-        return None, f"judge failed: {type(e).__name__}: {e}"[:300], 0.0
+        return None, f"{type(e).__name__}: {e}"[:300], 0.0
     cost = 0.0
     for msg in result.all_messages():
         if isinstance(msg, ModelResponse):

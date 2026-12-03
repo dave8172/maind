@@ -602,19 +602,22 @@ def test_injected_email_is_held_not_proposed(brain, tmp_path):
 
 
 def test_approve_command_sends_in_the_background(brain, tmp_path):
-    import time
     from maind.cli import main
     b = _with_mail_agent(brain, _mail_tool(tmp_path))
     fake_claude(tmp_path, {"answer": "x", "emails": [EMAIL]})
     r = run(b, "mkt", "x", {"type": "human", "words": "x"})
     aid = r["proposals"][0]
+    from maind import jobs
+    with open(b.path, "a") as f:  # a real worker, as a plain process (the queue: DESIGN §6, background work)
+        f.write('\n[background]\nsystemd = "off"\nmin_free = "1M"\n')
+    b = manifest.load(b.path)
     assert main(["--brain", str(b.path), "approve", aid]) == 0
-    for _ in range(100):
-        d = State(b.state).approval(aid)[0].get("delivery") or {}
-        if d.get("state") in ("sent", "failed"):
-            break
-        time.sleep(0.1)
-    assert d.get("state") == "sent", (Path(b.state) / "mail" / f"{aid}.log").read_text()
+    [job] = jobs.listing(b.state, "queued")
+    assert job["kind"] == "deliver" and job["args"] == {"id": aid}
+    assert jobs.work(b) == 1
+    d = State(b.state).approval(aid)[0].get("delivery") or {}
+    assert d.get("state") == "sent", jobs.log_path(b.state, job["id"]).read_text()
+    assert jobs.get(b.state, job["id"])["state"] == "done"
 
 
 def test_brief_tells_each_outcome_once_and_session_start_stays_quiet(brain, tmp_path, capsys):

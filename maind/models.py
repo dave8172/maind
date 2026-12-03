@@ -168,6 +168,20 @@ class JudgeVerdict(Strict):
     reasons: list[str] = Field(default_factory=list, max_length=8)
 
 
+class TaskStep(Strict):
+    agent: str = Field(max_length=40, description="a department or reader from the list; never the orchestrator")
+    task: str = Field(max_length=2000, description="self-contained: the agent sees its own sections, not this plan")
+    why: str = Field(max_length=300)
+
+
+class TaskPlan(Strict):
+    """What the orchestrator returns when it plans a background task's next steps (DESIGN §6, background work)."""
+    steps: list[TaskStep] = Field(default_factory=list, max_length=5, description="the next steps, run in this order")
+    done: bool = Field(description="true when the goal is met or no honest way is left; then no steps")
+    summary: str = Field(max_length=3000, description="for the owner when they're back: done so far, what waits for "
+                                                       "them (card ids), what failed and why")
+
+
 # ---------- the manifest ----------
 
 class Section(Strict):
@@ -276,12 +290,33 @@ class Standing(Strict):
                                                                    "commitment words always do)")
 
 
+SIZE = r"^\d+(\.\d+)?[KMGT]?$"
+
+
+class Background(Strict):
+    """The brain's background queue (DESIGN §6, background work): limits per job, how jobs start, task defaults."""
+    memory_high: str = Field(default="700M", pattern=SIZE, description="a job is slowed above this (systemd MemoryHigh)")
+    memory_max: str = Field(default="1G", pattern=SIZE, description="a job is stopped above this (systemd MemoryMax)")
+    swap_max: str = Field(default="512M", pattern=SIZE, description="swap a job may use (systemd MemorySwapMax)")
+    max_runtime: str = Field(default="3h", pattern=r"^\d+(s|min|h)$", description="a job is stopped after this")
+    min_free: str | None = Field(default=None, pattern=SIZE, description="memory the machine must have free before a job "
+                                                                         "starts (default: memory_high)")
+    systemd: Literal["auto", "system", "user", "off"] = Field(default="auto", description="auto: system as root, user "
+                                                                                          "otherwise, off without systemd")
+    lock: str | None = Field(default=None, description="the worker's lock file; brains sharing one share a queue order")
+    max_attempts: int = Field(default=2, ge=1, le=5)
+    task_budget_usd: float = Field(default=2.0, ge=0)
+    task_steps: int = Field(default=30, ge=1, le=300)
+    task_hours: float = Field(default=12, gt=0, le=72)
+
+
 class Manifest(Strict):
     brain: BrainCfg
     section: list[Section]
     agent: list[Agent]
     door: list[Door] = Field(default_factory=list)
     standing: list[Standing] = Field(default_factory=list)
+    background: Background = Field(default_factory=Background)
     workspace: Workspace | None = None
     peer: list[Peer] = Field(default_factory=list)
     project: list[Project] = Field(default_factory=list)

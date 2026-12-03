@@ -12,10 +12,8 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import json
-import os
 import shlex
 import subprocess
-import sys
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -242,9 +240,6 @@ def after_decision(st: State, b, item: dict) -> str:
     left = waiting(st, item["run"])
     if left:
         return f"run {item['run']} resumes once these are decided too: {', '.join(left)}"
-    log = st.root / "paused" / f"{item['run']}.log"
-    with open(log, "a") as f:
-        subprocess.Popen([sys.executable, "-m", "maind", "--brain", str(b.path), "_resume", item["run"]],
-                         stdout=f, stderr=subprocess.STDOUT, start_new_session=True,
-                         env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parent.parent)})
-    return f"resuming run {item['run']} in the background · log: {log}"
+    from . import jobs
+    job = jobs.enqueue(b, "resume", {"run": item["run"]}, jid=f"j-resume-{item['run']}", name="resume")
+    return f"resuming run {item['run']} in the background ({job['id']}) · log: {jobs.log_path(st.root, job['id'])}"

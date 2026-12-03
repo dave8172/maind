@@ -110,7 +110,10 @@ maind status [--brief]           # suspended agents, held items, approvals, asks
 maind show <id>                  # a held item (escaped) or an approval card (the exact payload)
 maind approve <id> · maind decline <id> [reason]        # your word only
 maind clear <agent> --release <q-…> --drop <q-…>        # your word only
-maind brief                      # outcomes of sends and other long work, each told once
+maind brief [mail|jobs]          # outcomes of sends, jobs and tasks, each told once
+maind task start "<your words>" [--budget 2 --steps 30 --hours 12]   # hand over a long task; close the session
+maind job add [--free 1G] -- <command>                  # queue your own command (cron too): one job at a time, memory-capped
+maind job list · maind job install [--user]            # the queue; start its worker whenever a job waits (systemd)
 maind table <db> --dump          # a table's text dump for git
 maind form read <url>            # a web form's fields and typed answers schema (reads only)
 maind vault ask <keys…> --why "…"                       # your details, asked on a one-time secure page, encrypted

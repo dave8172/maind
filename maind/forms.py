@@ -729,13 +729,10 @@ def fill(root: Path, d: dict, out: Path, submit: bool) -> dict:
 
 
 def start(st, aid: str, brain_path: Path) -> Path:
-    """After the human approves: fill and submit in the background. Returns the log path."""
-    log = home(st.root) / "runs" / f"{aid}.log"
-    with open(log, "a") as f:
-        subprocess.Popen([sys.executable, "-m", "maind", "--brain", str(brain_path), "_deliver", aid],
-                         stdout=f, stderr=subprocess.STDOUT, start_new_session=True,
-                         env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parent.parent)})
-    return log
+    """After the human approves: queue the fill on the brain's background queue. Returns its log."""
+    from . import jobs, manifest
+    job = jobs.enqueue(manifest.load(Path(brain_path)), "deliver", {"id": aid}, name="form")
+    return jobs.log_path(st.root, job["id"])
 
 
 def _now() -> str:

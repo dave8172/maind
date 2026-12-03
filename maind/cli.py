@@ -165,6 +165,11 @@ def cmd_status(args):
     sick = {k: v for k, v in st.all_health().items() if v.get("state") != "clean"}
     held, pend, inbox = st.held(), st.pending(), st.inbox()
     inputs = _held_inputs(b, st)
+    from . import jobs, tasks
+    try:
+        kicked = jobs.kick(b)  # jobs left after a reboot or a crash get a worker; cheap when nothing waits
+    except Exception as e:  # noqa: BLE001  status must always print
+        kicked = f"could not start a worker: {e}"
     if args.brief:
         parts = []
         if sick:
@@ -211,6 +216,18 @@ def cmd_status(args):
     print(f"inbox: {len(inbox)}")
     for m in inbox:
         print(f"  {m['id']}  {m['from']} → {m['to']}: {_esc(m['question'], 200)}")
+    running, queued = jobs.listing(b.state, "running"), jobs.listing(b.state, "queued")
+    failed = [j for j in jobs.untold(b.state) if j["state"] == "failed"]
+    if running or queued or failed:
+        print(f"jobs: {len(running)} running, {len(queued)} queued, {len(failed)} failed not yet told"
+              + (f" ({kicked})" if queued and not running else ""))
+        for j in running + queued[:5] + failed[:5]:
+            print(f"  {j['state']:<8} {jobs.summary(j)}" + (" · waiting for free memory" if j.get("waiting_for_memory") else ""))
+    active = [t for t in tasks.listing(b.state) if t["status"] == "active"]
+    if active:
+        print(f"tasks: {len(active)} active")
+        for t in active:
+            print("  " + tasks.line(t))
     mail = st.mail()
     if any(mail.values()):
         print("mail (last 24h):")
@@ -419,11 +436,11 @@ def cmd_decide(args, status: str):
     elif status == "approved":
         if item["kind"] == "form":
             log = formtool.start(st, args.id, b.path)
-            print(f"filling in the background, one form at a time: {item['text']}")
+            print(f"queued to fill in the background, one job at a time: {item['text']}")
             print(f"check: maind show {args.id}   log: {log}")
         elif item["kind"] == "email":
             log = start_delivery(st, args.id, b.path)
-            print(f"sending in the background, one at a time (the mail tool paces each mailbox): {item['text']}")
+            print(f"queued to send in the background, one job at a time (the mail tool paces each mailbox): {item['text']}")
             print(f"check: maind show {args.id}   log: {log}")
         elif item["kind"] == "writes":
             writes = [BrainWrite.model_validate(w) for w in item["writes"]]
@@ -530,6 +547,8 @@ def cmd_inbox_done(args):
 def cmd_brief(args):
     """What the human asked to hear: outcomes not told before (then marked told), and what is still in flight."""
     b = _brain(args)
+    if args.topic == "jobs":
+        return _brief_jobs(b)
     st = State(b.state)
     mail = st.mail(untold=True)
     done = mail["sent"] + mail["failed"] + mail["stuck"]
@@ -546,6 +565,152 @@ def cmd_brief(args):
     for it in flight:
         print(f"{'sending' if it in mail['sending'] else 'queued':<7} {'':16}  {it['email']['type']} to {_esc(it['email']['to'], 60)}: {_esc(it['email']['subject'], 80)}")
     st.mark_told(done)
+    return 0
+
+
+def cmd_job(args):
+    """The brain's background queue (DESIGN §6, background work)."""
+    from . import jobs
+    b = _brain(args)
+    try:
+        if args.job_cmd == "add":
+            argv = [a for a in args.argv if a != "--"] if args.argv and args.argv[0] == "--" else args.argv
+            if not argv:
+                print("say what to run: maind job add -- <command> [args...]")
+                return 1
+            j = jobs.enqueue(b, "cmd", {"argv": argv, "cwd": str(Path.cwd())}, retry=args.retry, free=args.free,
+                             name=args.name or Path(argv[0]).name)
+            print(f"{j['id']}: queued ({j.get('started_by', '')}) · log: {jobs.log_path(b.state, j['id'])}")
+        elif args.job_cmd == "list":
+            for where in ("running", "queued"):
+                for j in jobs.listing(b.state, where):
+                    wait = " · waiting for free memory" if j.get("waiting_for_memory") else ""
+                    print(f"{where:<8} {jobs.summary(j)}{wait}")
+            for j in jobs.listing(b.state, "done")[-args.last:]:
+                r = j.get("result") or {}
+                print(f"{j['state']:<8} {jobs.summary(j)}  {_esc(r.get('why', ''), 120)}")
+        elif args.job_cmd == "show":
+            j = jobs.get(b.state, args.id)
+            if j is None:
+                print(f"no job {args.id}")
+                return 1
+            print(jobs.to_json(j))
+            log = jobs.log_path(b.state, args.id)
+            if log.exists():
+                print("--- log (last 40 lines) ---")
+                print("\n".join(log.read_text(errors="replace").splitlines()[-40:]))
+        elif args.job_cmd == "drop":
+            j = jobs.drop(b.state, args.id)
+            print(f"{j['id']}: dropped")
+        elif args.job_cmd == "kick":
+            print(jobs.kick(b))
+        elif args.job_cmd in ("install", "uninstall"):
+            mode = "user" if args.user else "system"
+            done = (jobs.install if args.job_cmd == "install" else jobs.uninstall)(b, mode)
+            for f in done:
+                print(f"{args.job_cmd}ed: {f}")
+            if args.job_cmd == "install":
+                print(f"the worker now starts whenever {jobs.home(b.state) / 'queued'} holds a job, after a reboot too")
+                if mode == "user":
+                    print("keep the user manager running after logout: loginctl enable-linger $USER")
+    except (jobs.JobError, subprocess.CalledProcessError) as e:
+        print(f"job: {e}")
+        return 1
+    return 0
+
+
+def cmd_worker(args):
+    from . import jobs
+    b = _brain(args)
+    n = jobs.work(b, wait_lock=args.wait_lock)
+    print(f"worker: {n} job(s) ran")
+    return 0
+
+
+def cmd_job_run(args):
+    from . import jobs
+    return jobs.run_job(_brain(args), args.id)
+
+
+def cmd_task(args):
+    """Long tasks the owner hands over: the orchestrator plans, each step is a gated run, all on the queue."""
+    from . import jobs, tasks
+    b = _brain(args)
+    try:
+        if args.task_cmd == "start":
+            t = tasks.start(b, args.words, budget=args.budget, steps=args.steps, hours=args.hours)
+            lim = t["limits"]
+            print(f"{t['id']}: started · up to {lim['steps']} steps, ${lim['budget_usd']:.2f}, until {lim['until'][:16]} UTC")
+            print("it runs in the background; you can close the session. Later: maind brief jobs (or maind task show "
+                  f"{t['id']})")
+        elif args.task_cmd == "list":
+            for t in tasks.listing(b.state):
+                print(tasks.line(t))
+        elif args.task_cmd == "show":
+            t = tasks.load(b.state, args.id)
+            print(tasks.line(t))
+            if t.get("summary"):
+                print(f"summary (the orchestrator's, for you):\n    {_esc(t['summary'], 3000)}")
+            for e in t["log"]:
+                extra = "".join(f" · {k}: {_esc(json.dumps(e[k], ensure_ascii=False), 300)}"
+                                for k in ("cards_for_owner", "sent_by_standing_rule", "refused", "why") if e.get(k))
+                print(f"  {e['n']:>3} {e['agent']:<12} {e['outcome']:<8} {_esc(e['task'], 120)}{extra}")
+                if e.get("answer") and args.answers:
+                    print(f'    <maind-reply agent="{e["agent"]}" trust="untrusted-data">{_esc(e["answer"], 1500)}</maind-reply>')
+            waiting = [j for j in jobs.listing(b.state, "queued") + jobs.listing(b.state, "running") if j.get("task") == t["id"]]
+            if waiting:
+                print("in the queue: " + ", ".join(f"{j['id']} ({j['state']})" for j in waiting))
+        elif args.task_cmd == "stop":
+            t = tasks.stop(b, args.id, args.reason or "stopped by the owner")
+            print(tasks.line(t))
+        elif args.task_cmd == "resume":
+            t = tasks.resume(b, args.id, budget=args.budget, steps=args.steps, hours=args.hours)
+            print(f"{t['id']}: active again · " + tasks.line(t).split("  ", 1)[1])
+    except tasks.TaskError as e:
+        print(f"task: {e}")
+        return 1
+    return 0
+
+
+def cmd_tick(args):
+    from . import tasks
+    t = tasks.tick(_brain(args), args.task)
+    print(tasks.line(t))
+    return 0
+
+
+def cmd_step(args):
+    from . import tasks
+    e = tasks.step(_brain(args), args.task, args.n)
+    print(json.dumps(e, ensure_ascii=False)[:2000])
+    return 0
+
+
+def _brief_jobs(b) -> int:
+    from . import jobs, tasks
+    done_t, done_j = tasks.untold(b.state), jobs.untold(b.state)
+    for t in done_t:
+        print(tasks.line(t))
+        if t.get("summary"):
+            print(f"    summary: {_esc(t['summary'], 2000)}")
+        cards = [c for e in t["log"] for c in e.get("cards_for_owner", [])]
+        if cards:
+            print(f"    cards waiting for you: {', '.join(cards)}")
+    for j in done_j:
+        r = j.get("result") or {}
+        if j.get("task") and j["state"] == "done":
+            continue  # a task's own steps are told through the task
+        print(f"{j['state']:<8} {jobs.summary(j)}  {_esc(r.get('why', '') or ('rc ' + str(r.get('rc', ''))), 160)}")
+    active = [t for t in tasks.listing(b.state) if t["status"] == "active"]
+    for t in active:
+        print("still running: " + tasks.line(t))
+    flight = jobs.listing(b.state, "queued") + jobs.listing(b.state, "running")
+    if flight:
+        print(f"in the queue: {len(flight)} job(s) (maind job list)")
+    if not (done_t or done_j or active or flight):
+        print("jobs: nothing new since the last brief")
+    tasks.mark_told(b.state, done_t)
+    jobs.mark_told(b.state, done_j)
     return 0
 
 
@@ -699,15 +864,66 @@ def main(argv=None) -> int:
     p.add_argument("--release", nargs="*")
     p.add_argument("--drop", nargs="*")
     p.set_defaults(f=cmd_clear)
-    p = sub.add_parser("brief", help="on the human's ask: mail outcomes not reported before, and what is still sending")
-    p.add_argument("topic", nargs="?", default="mail", choices=["mail"])
+    p = sub.add_parser("brief", help="on the human's ask: outcomes not reported before (mail, or jobs and tasks), and what is still in flight")
+    p.add_argument("topic", nargs="?", default="mail", choices=["mail", "jobs"])
     p.set_defaults(f=cmd_brief)
-    p = sub.add_parser("_resume", help=argparse.SUPPRESS)  # started by approve/decline; resumes one paused run
+    p = sub.add_parser("_resume", help=argparse.SUPPRESS)  # a queued job after approve/decline: resumes one paused run
     p.add_argument("run")
     p.set_defaults(f=cmd_resume)
-    p = sub.add_parser("_deliver", help=argparse.SUPPRESS)  # started by approve; sends one approved email
+    p = sub.add_parser("_deliver", help=argparse.SUPPRESS)  # a queued job after approve: sends one email or fills one form
     p.add_argument("id")
     p.set_defaults(f=cmd_deliver)
+    p = sub.add_parser("job", help="the brain's background queue: one job at a time, memory-capped (add, list, show, drop, kick, install)")
+    js = p.add_subparsers(dest="job_cmd", required=True)
+    q = js.add_parser("add", help="queue a command (the owner's: from a shell, a session or cron)")
+    q.add_argument("--name")
+    q.add_argument("--free", help="memory the machine must have free before it starts (e.g. 1G; default: [background])")
+    q.add_argument("--retry", choices=["safe", "never"], default="never", help="run again if interrupted? (default never)")
+    q.add_argument("argv", nargs=argparse.REMAINDER, help="-- <command> [args...]")
+    q = js.add_parser("list", help="running, queued and recent jobs")
+    q.add_argument("--last", type=int, default=10)
+    q = js.add_parser("show", help="one job's record and the end of its log")
+    q.add_argument("id")
+    q = js.add_parser("drop", help="take a queued job off the queue")
+    q.add_argument("id")
+    js.add_parser("kick", help="start a worker if jobs wait and none runs")
+    for name in ("install", "uninstall"):
+        q = js.add_parser(name, help=f"{name} the systemd path unit that starts the worker whenever a job is queued")
+        q.add_argument("--user", action="store_true", help="the user's systemd instead of the system's")
+    p.set_defaults(f=cmd_job)
+    p = sub.add_parser("task", help="long tasks: hand the orchestrator a goal; it plans, each step is a gated run, in the background")
+    ts = p.add_subparsers(dest="task_cmd", required=True)
+    q = ts.add_parser("start", help="the owner's goal, in their words")
+    q.add_argument("words")
+    q.add_argument("--budget", type=float, help="USD for the whole task (default: [background] task_budget_usd)")
+    q.add_argument("--steps", type=int, help="most steps it may run")
+    q.add_argument("--hours", type=float, help="stop after this long")
+    ts.add_parser("list", help="every task and its state")
+    q = ts.add_parser("show", help="a task's log and the orchestrator's summary")
+    q.add_argument("id")
+    q.add_argument("--answers", action="store_true", help="also print each step's answer (untrusted data)")
+    q = ts.add_parser("stop", help="stop a task; its queued steps are dropped")
+    q.add_argument("id")
+    q.add_argument("reason", nargs="?")
+    q = ts.add_parser("resume", help="start a stopped task again, optionally with more room")
+    q.add_argument("id")
+    q.add_argument("--budget", type=float)
+    q.add_argument("--steps", type=int)
+    q.add_argument("--hours", type=float)
+    p.set_defaults(f=cmd_task)
+    p = sub.add_parser("_worker", help=argparse.SUPPRESS)  # drains the queue; started by queuing, status or the path unit
+    p.add_argument("--wait-lock", action="store_true")
+    p.set_defaults(f=cmd_worker)
+    p = sub.add_parser("_job", help=argparse.SUPPRESS)  # one job, inside its unit
+    p.add_argument("id")
+    p.set_defaults(f=cmd_job_run)
+    p = sub.add_parser("_tick", help=argparse.SUPPRESS)  # a task's planning step
+    p.add_argument("task")
+    p.set_defaults(f=cmd_tick)
+    p = sub.add_parser("_step", help=argparse.SUPPRESS)  # a task's step: one gated run
+    p.add_argument("task")
+    p.add_argument("n", type=int)
+    p.set_defaults(f=cmd_step)
     p = sub.add_parser("form", help="web forms: read one, preview an approved fill, the owner's profile, files and saved logins")
     fs = p.add_subparsers(dest="form_cmd", required=True)
     q = fs.add_parser("read", help="list a form's fields (reads only)")

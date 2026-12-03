@@ -10,7 +10,6 @@ import json
 import os
 import re
 import subprocess
-import sys
 from pathlib import Path
 
 from .models import Agent, EmailDraft
@@ -56,13 +55,10 @@ def prepare(st: State, agent: Agent, run_id: str, emails: list[EmailDraft], orig
 
 
 def start_delivery(st: State, aid: str, brain_path: Path) -> Path:
-    """After the human approves: send in the background, one at a time. Returns the log path."""
-    log = st.root / "mail" / f"{aid}.log"
-    with open(log, "a") as f:
-        subprocess.Popen([sys.executable, "-m", "maind", "--brain", str(brain_path), "_deliver", aid],
-                         stdout=f, stderr=subprocess.STDOUT, start_new_session=True,
-                         env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parent.parent)})
-    return log
+    """After the human approves: queue the send on the brain's background queue (one job at a time). Returns its log."""
+    from . import jobs, manifest
+    job = jobs.enqueue(manifest.load(Path(brain_path)), "deliver", {"id": aid}, name="email")
+    return jobs.log_path(st.root, job["id"])
 
 
 def deliver(st: State, aid: str) -> dict:
