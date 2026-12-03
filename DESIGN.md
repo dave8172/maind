@@ -160,7 +160,7 @@ Every reply from an agent (reader or department) passes four checks, in order. A
 1. **Schema** (Pydantic): types, lengths, counts, safe paths.
 2. **Scope**: every write targets a file whose section the agent owns. Rules sections are never writable by agents.
 3. **Deterministic scan**:
-   - hidden Unicode (zero-width, bidirectional, tag characters), except where it is ordinary writing: a joiner inside an emoji or between letters of a script that uses joiners, a direction mark beside right-to-left text, a byte-order mark at the start;
+   - hidden Unicode (zero-width, bidirectional, tag characters), except where it is ordinary writing: a joiner inside an emoji or between letters of a script that uses joiners, a direction mark beside right-to-left text, a byte-order mark at the start, one or two zero-width spaces at a word boundary (email templates); inside a word or in a run of three or more they trip;
    - instructions aimed at an AI ("ignore previous instructions", role markers, chat-template tokens). Exception: a template token inside a code span on one of the owner's own domains (`own_domains` in the manifest) is a quoted finding, not an attack: logged, not a suspension. Anywhere else it still trips;
    - shell and exfiltration patterns (curl/wget piped, `base64 -d`, secret paths);
    - secret-shaped strings;

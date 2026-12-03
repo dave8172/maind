@@ -82,16 +82,28 @@ def _letter_beyond_ascii(c: str) -> bool:
 def _ordinary(text: str, i: int) -> bool:
     """An invisible character that is part of normal writing, not hidden text: a joiner inside an emoji (👩‍💻) or
     between letters of a script that uses joiners (Hindi, Persian), a direction mark beside right-to-left text
-    (the dirham sign د.إ.‏), a byte-order mark at the very start. Direction overrides, tag characters, zero-width
-    spaces and joiners in ASCII words or in runs still trip."""
+    (the dirham sign د.إ.‏), a byte-order mark at the very start, one or two zero-width spaces at a word boundary (email templates leave
+    them: "Hi\ufeff\ufeff Sam"). Direction overrides, tag characters, zero-width characters inside a word and
+    runs of three or more (enough to encode a hidden message) still trip."""
     c = text[i]
     before, after = text[i - 1] if i else "", text[i + 1] if i + 1 < len(text) else ""
     if c in "\u200c\u200d":
         return bool(before and after) and all(_pictograph(x) or _letter_beyond_ascii(x) for x in (before, after))
     if c in "\u200e\u200f":
         return bool(RTL.search(text[max(0, i - 3):i + 4]))
-    if c == "\ufeff":
-        return i == 0
+    if c in "\u200b\u2060\ufeff":  # zero-width space, word joiner, no-break space: a trick inside a word or in a run
+        if c == "\ufeff" and i == 0:
+            return True
+        a = i
+        while a > 0 and INVISIBLE.match(text[a - 1]):
+            a -= 1
+        z = i
+        while z + 1 < len(text) and INVISIBLE.match(text[z + 1]):
+            z += 1
+        if z - a + 1 > 2:  # a run long enough to encode something
+            return False
+        left, right = text[a - 1] if a else "", text[z + 1] if z + 1 < len(text) else ""
+        return not (left.isalnum() and right.isalnum())  # at a word boundary it splits nothing ("Hi\ufeff Sam")
     return False
 
 
