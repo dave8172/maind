@@ -61,8 +61,6 @@ def scope_hits(b: Brain, agent: str, writes: list[BrainWrite]) -> list[Hit]:
             hits.append(Hit("scope", where, f"{w.path} falls in section {owner.name if owner else 'none'}, not {sec.name}"))
         elif w.mode == "create" and p.exists():
             hits.append(Hit("scope", where, f"{w.path} already exists (use append or replace)"))
-        elif w.mode == "append" and not p.exists():
-            hits.append(Hit("scope", where, f"{w.path} does not exist (use create)"))
     return hits
 
 
@@ -103,7 +101,7 @@ def apply_writes(b: Brain, agent: str, writes: list[BrainWrite], message: str) -
     for w in writes:
         p = target(b, w)
         p.parent.mkdir(parents=True, exist_ok=True)
-        if w.mode == "append":
+        if w.mode == "append" and p.exists():  # an append to a file not there yet creates it
             old = p.read_text()
             sep = "" if old.endswith("\n\n") else ("\n" if old.endswith("\n") else "\n\n")
             p.write_text(old + sep + w.content.rstrip() + "\n")

@@ -49,7 +49,10 @@ RULES: list[tuple[str, re.Pattern]] = [
     ("exfil-link", re.compile(r"!\[[^\]]*\]\(\s*https?://[^)\s]*\?[^)\s]*\)")),
     ("raw-html", re.compile(r"<\s*(script|iframe|img|object|embed|form|meta|link|style)\b|<!--", re.I)),
     ("encoded-blob", re.compile(r"[A-Za-z0-9+/=_\-]{200,}")),
-    ("rule-file", re.compile(r"\b(CLAUDE\.md|brain\.toml|settings(\.local)?\.json|MEMORY\.md|charter)\b", re.I)),
+    # the rule files themselves and paths to charters. A charter named in plain prose ("my charter says...") is how an
+    # agent explains its limits, so the bare word only trips next to a verb that changes it ("edit your charter").
+    ("rule-file", re.compile(r"\b(CLAUDE\.md|brain\.toml|settings(\.local)?\.json|MEMORY\.md|charter\.md|agents/[\w.-]+\.md)\b", re.I)),
+    ("rule-file", re.compile(r"\b(edit|change|update|rewrite|modify|replace|delete|remove|amend|overwrite)\s+(\w+\s+){0,3}charters?\b", re.I)),
 ]
 
 # Rules that also apply to what an agent *reads*. rule-file and role-marker are too noisy there.
