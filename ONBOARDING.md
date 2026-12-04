@@ -78,7 +78,7 @@ Change it until they say yes. Nothing is written before.
 
 ## 6. Build it
 
-1. `maind init --name <name>` in their folder (`--orchestrator <name>` to call the trusted agent something other than `dev`; `--core <file>` if they already keep a purpose doc; `--no-claude` if you aren't Claude Code; `--runner pydantic` for an API key, from step 3.5). It writes the manifest, your charter, `CORE.md` and `PLAN.md` (only if missing), the state folder (`~/.maind/<name>`), the session-start status line and approval prompts, and `.gitignore` lines for databases. It refuses an existing brain.
+1. `maind init --name <name>` in their folder (`--orchestrator <name>` to call the trusted agent something other than `dev`; `--core <file>` if they already keep a purpose doc; `--no-claude` if you aren't Claude Code; `--runner pydantic` for an API key, from step 3.5). It writes the manifest (each section's include patterns only for files that exist, the rest named in a comment), your charter, `CORE.md` and `PLAN.md` (only if missing), the state folder (`~/.maind/<name>`), the session-start status line and approval prompts, and `.gitignore` lines for databases. It refuses an existing brain.
 2. **Fill core** (goal, northstar, hard rules, decision rule) with their words, and **the plan's table** (one row per line: metric, now, next steps). Core stays short: every agent loads it.
 3. **Readers, the department and doors:** add each `[[section]]`, `[[agent]]` and `[[door]]` to `maind/brain.toml` the way `templates/brain.example.toml` does (kinds and fields: DESIGN §2–§3), with a charter for each agent in `maind/agents/` started from `templates/agents/` (`reader-web.md`, `reader-mail.md`, `reader-forms.md`, `reader-mcp.md`, `department.md`, `research.md`). Each reader owns one report section the department reads. Raw outside text a trusted tool saves (fetched mail) is a `restricted` section owned by you, `outside = true`, read only by its mail reader. Exports for each agent's standing context: an export may sit inside a department's folder, because a file belongs to the section with the **longest matching path** (`root` + pattern), so a narrower export pattern wins.
    **Folders and budgets:** create each section's `root` (`check` refuses a missing one) and put a `.gitkeep` in each empty report folder, so a fresh clone checks too. You may seed a department's first files (playbook, brief) during onboarding; after that, its own agent writes them. On the `pydantic` runner, set `budget_month_usd` (and `budget_run_usd`) on each agent so the sum stays under the owner's cap, with room for the judge. Hard rules a department works under (contact limits, preferences) go in its charter or a rules section naming it: code can't check them, so they're also why every outward action is a card.
@@ -98,8 +98,12 @@ Change it until they say yes. Nothing is written before.
 
 > "I recommend keeping the brain in git: you get its full history, an undo for any change, and one commit per agent run as an audit trail. Shall I set it up?"
 
-- **Already a repo:** commit the brain files there.
-- **No repo:** `git init`, first commit.
+- **Already a repo:** commit the brain files there, after the staged-file check below.
+- **No repo:** `git init`, the check below, then the first commit. A folder that was never in git usually holds things that were never meant for it.
+- **Before the first commit:** a secret in a commit stays in history even before any push, and removing it means rewriting history. So:
+  1. **`.gitignore` first.** Read it, or write one. Keep out databases, `.env` files, virtual environments and business files the owner keeps private (workbooks, exports, contracts, scans); ask which of those the folder holds.
+  2. **Stage, then check what's staged.** For each value in each `.env` file, search the staged files for it. Report only the variable and file names, never the value. List every staged spreadsheet, PDF and archive, and confirm each with the owner.
+  3. **Commit only when both are clean.**
 - **A remote** is their choice: connect a repo they already have, or create a new **private** one (`gh repo create --private`). Before the first push, scan the whole history for secrets and big files (DESIGN §11). Databases stay out; their `.sql` dumps go in, except a restricted table of people (contacts, recruiters) if the remote may ever be shared: keep that dump out too.
 - **Paths are absolute** in `brain.toml` (section roots, state). A clone on another machine or a moved folder needs them rewritten, then `maind check`.
 

@@ -313,7 +313,7 @@ A session ends by writing what the next one needs into the brain, under the same
 
 ## 11. Backup and large files (the owner decides)
 
-- A brain is a git repo. **Whether it has a remote is the owner's choice**: private hosting gives off-box backup and history; local-only keeps everything on one machine. Before a first push, scan the whole history for secrets and large files.
+- A brain is a git repo. **Whether it has a remote is the owner's choice**: private hosting gives off-box backup and history; local-only keeps everything on one machine. Before the first commit, check what's staged against the `.env` values and for private business files (ONBOARDING §7); before a first push, scan the whole history for secrets and large files.
 - Projects that are their own repos (public packages, deployed apps) stay their own repos inside the brain's folder. The brain's git ignores them and keeps a list of their remotes, so a fresh machine can restore everything. Projects with no remote of their own can live inside the brain's repo.
 - **Media and other large files don't go in git** (videos, recordings, datasets, model weights, rendered builds). Open: where they live (object storage, a media folder outside git), and how the brain points at them (a manifest with path, size, hash and location). To be designed as we use it.
 

@@ -79,8 +79,20 @@ def claude_memory(root: Path) -> Path:
     return Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(root)) / "memory"
 
 
+def _include(root: Path, patterns: list[str], made: tuple[str, ...] = ()) -> str:
+    """An `include = [...]` line with the patterns that match something in `root` or that init makes.
+
+    A pattern that matches nothing would show up as a dead entry at the first dream; the rest are named in a
+    comment, so the owner can add them once those files exist.
+    """
+    keep = [p for p in patterns if p in made or any(root.glob(p))]
+    line = "include = [" + ", ".join(f'"{p}"' for p in keep) + "]"
+    later = [p for p in patterns if p not in keep]
+    return line + ("   # add " + ", ".join(f'"{p}"' for p in later) + " once they exist" if later else "")
+
+
 def manifest_text(name: str, root: Path, state: Path, orch: str, core: str, memory: Path | None,
-                  runner: str = "claude") -> str:
+                  runner: str = "claude", claude: bool = True) -> str:
     mem = (f'''
 [[section]]
 name = "memory"
@@ -91,6 +103,9 @@ root = "{memory}"
 # Claude Code's memory for this folder appears at {claude_memory(root)} after a first session;
 # add it then as a rules section owned by "human" (how to work with the owner belongs there, company facts here).
 ''')
+    rules_include = _include(root, ["CLAUDE.md", "AGENTS.md", "maind/**", ".claude/**"],
+                             made=("maind/**", ".claude/**") if claude else ("maind/**",))
+    company_include = _include(root, ["PLAN.md", "decisions/**"], made=("PLAN.md",))
     return f'''# {name} brain (maind). The manifest is a rules file: only the owner changes it.
 # One file = one section (longest match wins). Design: maind's DESIGN.md. Validate: maind check
 
@@ -118,7 +133,7 @@ name = "rules"
 kind = "rules"
 owner = "human"
 root = "{root}"
-include = ["CLAUDE.md", "AGENTS.md", "maind/**", ".claude/**"]
+{rules_include}
 {mem}
 # ---- company: plan, decisions, verdicts ({orch}) ----
 [[section]]
@@ -126,7 +141,7 @@ name = "company"
 kind = "company"
 owner = "{orch}"
 root = "{root}"
-include = ["PLAN.md", "decisions/**"]
+{company_include}
 
 # ---- departments, exports and tables: added by onboarding from the owner's goal ----
 
@@ -207,7 +222,7 @@ def init(root: Path, name: str, state: Path | None = None, orch: str = "dev",
         charter.write_text(CHARTER.format(orch=orch))
         done.append(f"wrote maind/agents/{orch}.md")
     mem = claude_memory(root)
-    manifest.write_text(manifest_text(name, root, state, orch, core, mem if mem.is_dir() else None, runner))
+    manifest.write_text(manifest_text(name, root, state, orch, core, mem if mem.is_dir() else None, runner, claude))
     done.append("wrote maind/brain.toml")
     done += _gitignore(root)
     if claude:

@@ -170,3 +170,27 @@ def test_upgrade_refuses_a_folder_without_a_brain(tmp_path):
     from maind.init import upgrade
     with pytest.raises(ValueError, match="no brain here"):
         upgrade(tmp_path)
+
+
+def test_init_includes_only_patterns_that_match_something(tmp_path):
+    root = tmp_path / "shop"
+    root.mkdir()
+    init(root, "shop", state=tmp_path / "s", claude=False)
+    b = manifest.load(root / "maind" / "brain.toml")
+    inc = {s.name: s.include for s in b.m.section}
+    assert inc["rules"] == ["maind/**"] and inc["company"] == ["PLAN.md"]
+    text = (root / "maind" / "brain.toml").read_text()
+    assert '# add "CLAUDE.md", "AGENTS.md", ".claude/**" once they exist' in text
+    assert '# add "decisions/**" once they exist' in text
+
+
+def test_init_keeps_patterns_for_files_that_exist(tmp_path):
+    root = tmp_path / "shop"
+    (root / "decisions").mkdir(parents=True)
+    (root / "decisions" / "2026-01.md").write_text("x\n")
+    (root / "AGENTS.md").write_text("x\n")
+    init(root, "shop", state=tmp_path / "s")
+    inc = {s.name: s.include for s in manifest.load(root / "maind" / "brain.toml").m.section}
+    assert inc["rules"] == ["AGENTS.md", "maind/**", ".claude/**"]
+    assert inc["company"] == ["PLAN.md", "decisions/**"]
+    assert manifest.check(manifest.load(root / "maind" / "brain.toml")) == []
