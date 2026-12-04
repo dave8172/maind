@@ -282,12 +282,29 @@ class Project(Strict):
     note: str = ""
 
 
+class Repeat(Strict):
+    """Before a card: has this company been reached recently? Read from the brain's own records (DESIGN §6).
+    A row counts when its date is within `days`, or its date is empty and its status is one of `statuses`."""
+    section: str = Field(description="the section holding the database")
+    db: str = Field(pattern=r"^[^/].*\.sqlite$", description="path relative to the section root")
+    table: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_]*$")
+    company: str = Field(default="company", pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
+    date: str = Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$", description="column holding an ISO date (YYYY-MM-DD...)")
+    days: int = Field(ge=1, le=3650)
+    status: str = Field(default="", pattern=r"^([A-Za-z_][A-Za-z0-9_]*)?$")
+    statuses: list[str] = Field(default_factory=list, description="statuses that count even when the date is empty")
+    role: str = Field(default="", pattern=r"^([A-Za-z_][A-Za-z0-9_]*)?$",
+                      description="forms: a hit for another role is noted on the card instead of holding the draft")
+    hold: bool = Field(default=True, description="false: a hit is only noted on the card")
+
+
 class Door(Strict):
     """Code that acts outward, run only with the human's approval of the exact payload. Never a model."""
     name: str = Field(pattern=NAME)
     kind: Literal["mail", "form", "post", "mcp"]
     command: str = Field(description="the program or module it runs")
     owner: str = Field(description="the department (or orchestrator) whose work it is")
+    repeat: list[Repeat] = Field(default_factory=list, description="mail and form doors: recent-contact checks")
     charter: str | None = Field(default=None, description="never set: present only so check can refuse a door that is a model")
     model: str | None = Field(default=None, description="never set: see charter")
 

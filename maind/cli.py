@@ -9,7 +9,7 @@ import unicodedata
 from pathlib import Path
 
 from .mail import deliver, prepare as prepare_mail, start_delivery
-from . import doors, manifest, roles
+from . import doors, manifest, repeat, roles
 from .scan import scan_outside
 from .models import BrainWrite, EmailDraft, FormDraft, ProposedAction
 from . import forms as formtool
@@ -284,6 +284,8 @@ def _email_card(a: dict) -> str:
              f"why:     {e['why']}", f"from:    {e['from']}", f"to:      {e['to']}", f"subject: {e['subject']}",
              "--- body (exactly what will be sent) ---", e["body"].rstrip(), "--- end ---",
              f"checks: passed · sha {a['sha']}"]
+    for n in a.get("repeat") or []:
+        lines.append(f"note: {_esc(n, 200)}")
     if a.get("standing"):
         lines.append(f"a card, not a standing rule: {a['standing']}")
     if (a.get("decided_by") or "").startswith("rule:"):
@@ -326,6 +328,8 @@ def _form_card(a: dict) -> str:
         val = ", ".join(v) if isinstance(v, list) else ("yes" if v is True else "no" if v is False else str(v))
         lines.append(f"[{_esc(label, 160)}]\n  {val}" if "\n" not in val else f"[{_esc(label, 160)}]\n" + "\n".join("  " + x for x in val.splitlines()))
     lines.append("--- end ---")
+    for n in a.get("repeat") or []:
+        lines.append(f"note: {_esc(n, 200)}")
     if fm.get("missing_required"):
         lines.append("required but unanswered: " + "; ".join(_esc(x, 100) for x in fm["missing_required"]))
     if a.get("preview"):
@@ -503,7 +507,8 @@ def _release_outputs(b, st, agent: str, q: dict) -> None:
             print(f"forms not queued: {agent} may not draft forms")
         else:
             ok, refused = formtool.prepare(st, ag, run, [FormDraft.model_validate(f) for f in reply["forms"]],
-                                           q.get("origin") or {"type": "agent", "from": agent})
+                                           q.get("origin") or {"type": "agent", "from": agent},
+                                           repeat=repeat.checker(b, roles.door_of(b, agent, "form")))
             for pid in ok:
                 print(f"form for the human: {pid}")
             for r in refused:
@@ -515,7 +520,7 @@ def _release_outputs(b, st, agent: str, q: dict) -> None:
             return
         drafts = [EmailDraft.model_validate(e) for e in reply["emails"]]
         ok, refused = prepare_mail(st, ag, run, drafts, q.get("origin") or {"type": "agent", "from": agent},
-                                   roles.mail_tool(b, ag))
+                                   roles.mail_tool(b, ag), repeat=repeat.checker(b, roles.door_of(b, agent, "mail")))
         for pid in ok:
             print(f"email for the human: {pid}")
         for r in refused:

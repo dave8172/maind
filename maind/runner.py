@@ -15,7 +15,7 @@ from . import roles
 from .manifest import HUMAN, Brain
 from .models import Agent, BrainWrite, Finding, Reply
 from .mail import prepare as prepare_mail, start_delivery
-from . import standing
+from . import repeat, standing
 from . import forms as formtool
 from . import records as rec
 from .scan import Hit, judge, scan_obj, scan_text
@@ -394,7 +394,8 @@ def run(b: Brain, agent_name: str, task: str, origin: dict, *, judge_on: bool = 
     if proposals:
         report["proposals"] = proposals
     if reply.emails:  # each draft is checked by the department's own mail tool; only the human's approval sends
-        sent_for_ok, refused = prepare_mail(st, agent, run_id, reply.emails, origin, roles.mail_tool(b, agent))
+        sent_for_ok, refused = prepare_mail(st, agent, run_id, reply.emails, origin, roles.mail_tool(b, agent),
+                                              repeat=repeat.checker(b, roles.door_of(b, agent.name, "mail")))
         judged = bool(judge_on and b.m.brain.judge_model)
         for aid in list(sent_for_ok):  # the owner's standing rules (DESIGN §6): covered mail goes without a card
             item, p = st.approval(aid)
@@ -413,7 +414,8 @@ def run(b: Brain, agent_name: str, task: str, origin: dict, *, judge_on: bool = 
         if proposals:
             report["proposals"] = proposals
     if reply.forms:  # each form is re-read and its answers type-checked here; only the human's approval submits
-        for_ok, refused = formtool.prepare(st, agent, run_id, reply.forms, origin)
+        for_ok, refused = formtool.prepare(st, agent, run_id, reply.forms, origin,
+                                           repeat=repeat.checker(b, roles.door_of(b, agent.name, "form")))
         proposals += for_ok
         if refused:
             report["forms_refused"] = refused

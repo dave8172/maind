@@ -25,15 +25,20 @@ def _draft(e: EmailDraft) -> dict:
 
 
 def prepare(st: State, agent: Agent, run_id: str, emails: list[EmailDraft], origin: dict,
-            tool: str | None = None) -> tuple[list[str], list[dict]]:
+            tool: str | None = None, repeat=None) -> tuple[list[str], list[dict]]:
     """Write each draft, run the tool's checks. Passing drafts become approvals; failing ones are returned.
-    `tool`: the mail door's command (v2); the agent's mail_tool otherwise."""
+    `tool`: the mail door's command (v2); the agent's mail_tool otherwise.
+    `repeat(company, role) -> (held, notes)`: the door's recent-contact check (maind.repeat), outreach only."""
     tool = tool or agent.mail_tool
     folder = st.root / "mail"
     folder.mkdir(parents=True, exist_ok=True)
     os.chmod(folder, 0o700)
     proposals, refused = [], []
     for i, e in enumerate(emails):
+        held, notes = repeat(e.company, "") if repeat and e.type == "outreach" else (None, [])
+        if held:
+            refused.append({"to": e.to, "type": e.type, "subject": e.subject, "checks": f"held: {held}"})
+            continue
         path = folder / f"{run_id}-{i}.json"
         path.write_text(json.dumps(_draft(e), indent=1, ensure_ascii=False))
         os.chmod(path, 0o600)
@@ -50,7 +55,7 @@ def prepare(st: State, agent: Agent, run_id: str, emails: list[EmailDraft], orig
             "kind": "email", "doer": agent.name, "origin": origin, "run": run_id,
             "text": f"{e.type} to {e.to}: {e.subject}", "why": e.why,
             "email": e.model_dump(by_alias=True), "draft": str(path), "sha": m.group(1),
-            "checks": out.strip()[-1200:], "tool": tool}))
+            "checks": out.strip()[-1200:], "tool": tool, **({"repeat": notes} if notes else {})}))
     return proposals, refused
 
 

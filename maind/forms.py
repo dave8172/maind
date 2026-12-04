@@ -484,12 +484,18 @@ def _answers(d) -> dict:
     return d.answer_map() if hasattr(d, "answer_map") else dict(d.answers)
 
 
-def prepare(st, agent, run_id: str, drafts: list, origin: dict, rid: str | None = None) -> tuple[list[str], list[dict]]:
+def prepare(st, agent, run_id: str, drafts: list, origin: dict, rid: str | None = None,
+            repeat=None) -> tuple[list[str], list[dict]]:
     """Each draft: re-read the form here, resolve and validate the answers, write it once, preview it, propose it.
-    A draft that needs the owner's details first waits: a secure form goes to them, and their submit prepares it again."""
+    A draft that needs the owner's details first waits: a secure form goes to them, and their submit prepares it again.
+    `repeat(company, role) -> (held, notes)`: the form door's recent-contact check (maind.repeat); held drafts get no card."""
     root = st.root
     proposals, refused = [], []
     for i, d in enumerate(drafts):
+        held, notes = repeat(d.company, getattr(d, "role", "")) if repeat else (None, [])
+        if held:
+            refused.append({"url": d.url, "company": d.company, "errors": f"held: {held}"})
+            continue
         try:
             spec = read(root, d.url, d.login)
             answers, needs = resolve(root, spec, _answers(d), rid)
@@ -534,7 +540,7 @@ def prepare(st, agent, run_id: str, drafts: list, origin: dict, rid: str | None 
                      "fields": len(spec.fields)},
             "preview": {"state": pv["state"], "shot": str(shot / "filled.png"), "note": pv.get("output", ""),
                         "picked": pv.get("picked") or {}},
-            "draft": str(path), "sha": sha})
+            "draft": str(path), "sha": sha, **({"repeat": notes} if notes else {})})
         proposals.append(aid)
     return proposals, refused
 

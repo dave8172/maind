@@ -214,6 +214,8 @@ def problems(b) -> list[str]:
     errs += _models(b)
     from . import standing
     errs += standing.problems(b)
+    from . import repeat
+    errs += repeat.problems(b)
     return errs
 
 
