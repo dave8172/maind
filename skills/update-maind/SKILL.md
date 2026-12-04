@@ -116,7 +116,8 @@ The owner closes pending items by choosing, not by typing numbers. After the rep
 Each card:
 
 - **Question:** the item in one self-contained sentence (the owner may see only the card): what it is and what each answer does.
-- **Options:** **Approve** (do it now, or accept the proposal) · **Later** (keeps it, unchanged; asked again next time) · **Decline** (never asked again: it leaves the brain, and `maind decline` keeps agents from proposing it again). The tool adds a free-text answer: their comment, acted on as their words.
+- **Options:** **Approve** (do it now, or accept the proposal) · **Ask me later** (keeps it, unchanged; asked again next time) · **Decline** (never asked again: it leaves the brain, and `maind decline` keeps agents from proposing it again). The tool adds a free-text answer: their comment, acted on as their words.
+- **One shape, every card, every time** (owners notice when cards differ, and a changed layout can hide buttons): the three options in that order with exactly those labels. Never reorder them and never add "(Recommended)": a recommendation goes in the question text ("I'd decline: …"). An item with exact text (an email, a post, a form's answers) puts that text in the **Approve** option's preview, and only there; every other card has no preview. Same for maind's own cards (`maind status` approvals) whenever they're shown: answers run `maind approve|decline <id>` in the same turn.
 - No tool with options in this host: list the items numbered and ask once.
 
 Then act on each answer in the same session: do the approved ones (each still under its own approval rules: a deploy or deletion the owner approves here counts as that approval), delete the declined lines from the brain, keep the later ones, and record comments where the item lives. Report what each answer changed in one line apiece.
