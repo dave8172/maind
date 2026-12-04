@@ -146,7 +146,7 @@ An agent's only output (readers and departments alike; the orchestrator writes d
 |---|---|
 | `answer` | Text for whoever called it |
 | `sources` | Paths or URLs it used |
-| `writes` | Changes to sections it owns: section, relative path, `create`/`append`/`replace`, content, reason |
+| `writes` | Changes to sections it owns: section, relative path, `create`/`append`/`replace` (`append` to a file not there yet creates it), content, reason |
 | `findings` | (research) claim, grade (`measured`/`sourced`/`inference`), evidence, implications for other sections |
 | `asks` | Questions for other agents |
 | `actions` | Things it wants done (by itself or another agent): never done without the human |
