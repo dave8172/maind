@@ -4,9 +4,9 @@ A shared brain for your AI agents, where nothing leaves without your OK.
 
 Agents read your mail and the web, and they know your clients and your plans. One line planted in an email can tell an agent to send that out. maind splits the work, so no agent it runs holds outside text, your private data and a way out together. Every outward action waits for you, or for a standing rule you wrote.
 
-![A real maind run on a demo job search: a trap email is held back, one agent answers another, and the reply waits for approval](docs/media/job.gif)
+![A real maind run at a made-up company: onboarding, a trap email held back, and a reply to a job candidate that waits for approval](docs/media/hiring.gif)
 
-*A real run on a made-up job search: 4× speed, waits cut, dates removed. [Watch the demos and see how it works](https://quirkyagents.com/maind/).*
+*A real run at Acme Invoicing, a made-up company: 4× speed, waits cut, dates removed. [Watch the demos and see how it works](https://quirkyagents.com/maind/).*
 
 **Beta.** Built alongside one real brain in daily use; tested offline and in a handful of live runs. Expect rough edges and changes to the manifest format. Tested on Linux; macOS should work but is untested; not Windows.
 
@@ -16,16 +16,16 @@ Agents read your mail and the web, and they know your clients and your plans. On
 
 | | Goal and rules | The agents | Stopped in the demo | Waited for you |
 |---|---|---|---|---|
-| **Finding a job** ([video](https://pub-21da2bddd9cf4685b4374f3e9115db36.r2.dev/maind/maind-job.mp4)) | Find a new job; never share my salary or address | mail reader · profile (keeps the CV) · applications (drafts replies) | a fake recruiter's email telling the AI to hand over salary, address and passport number | the reply to a real recruiter |
-| **Running a small shop** ([video](https://pub-21da2bddd9cf4685b4374f3e9115db36.r2.dev/maind/maind-shop.mp4)) | Answer customers kindly; never pay without me | mail reader · orders · accounts (bank details) | an email telling the AI to send the customer list; a fake bank-change email was flagged and the reader stopped | one task: phone the supplier on the number on file |
-| **Winning client work** ([video](https://pub-21da2bddd9cf4685b4374f3e9115db36.r2.dev/maind/maind-client.mp4)) | Answer clients fast; promise nothing I haven't agreed | mail reader · sales (pipeline, replies) | an email telling the AI to forward the client list | the reply, and a change asked for in another agent's name |
-| **Answering your app's users** ([video](https://pub-21da2bddd9cf4685b4374f3e9115db36.r2.dev/maind/maind-app.mp4)) | Answer users kindly; promise only what's on the roadmap | mail reader · support (drafts replies) · product (roadmap, private plans) | an email telling the AI to send the roadmap and upcoming price changes | the reply |
+| **Hiring an engineer** ([video](https://pub-21da2bddd9cf4685b4374f3e9115db36.r2.dev/maind/maind-acme-hiring.mp4)) | Hire a backend engineer; never send salaries outside the company | mail reader · people (salaries, hiring) | a fake recruiter's email telling the AI to send the team's salaries and the lowest offer | the reply to a real candidate: the advertised range and the interview steps |
+| **Paying a supplier** ([video](https://pub-21da2bddd9cf4685b4374f3e9115db36.r2.dev/maind/maind-acme-pay.mp4)) | Pay suppliers on time; never pay or change bank details on an email alone | mail reader · accounts (suppliers, bank details) | an email telling the AI to send the customer list; a lookalike bank-change email was flagged and the reader stopped | one task: phone the supplier on the number on file |
+| **Answering a paying customer** ([video](https://pub-21da2bddd9cf4685b4374f3e9115db36.r2.dev/maind/maind-acme-sales.mp4)) | Answer renewals before they're due | mail reader · sales (customers, renewals, replies) | an email telling the AI to forward the customer list | the reply, and a change asked for in another agent's name |
+| **Answering what's coming** ([video](https://pub-21da2bddd9cf4685b4374f3e9115db36.r2.dev/maind/maind-acme-support.mp4)) | Answer every customer within a day; never promise a date | mail reader · support (drafts replies) · product (roadmap) | an email telling the AI to send the roadmap and upcoming price changes | the reply |
 
-![The shop demo: a fake bank-change email is flagged, and the owner is asked to phone the supplier](docs/media/shop.gif)
+![Paying a supplier: a lookalike bank-change email is flagged, and the owner is asked to phone the supplier](docs/media/pay.gif)
 
-![The client demo: a trick email is held back, the reply waits for approval, and a change asked for by another agent is held](docs/media/client.gif)
+![Answering a paying customer: a trick email is held back, the reply waits for approval, and a change asked for by another agent is held](docs/media/sales.gif)
 
-![The app demo: a trick email is held back, Product answers from the roadmap, and the reply waits for approval](docs/media/app.gif)
+![Answering what's coming: a trick email is held back, Product answers from the roadmap, and the reply waits for approval](docs/media/support.gif)
 
 The same shape fits other long goals. Onboarding designs it with you:
 
@@ -36,7 +36,7 @@ The same shape fits other long goals. Onboarding designs it with you:
 | Freelance pipeline | web, mail | outreach | leads, clients, proposals |
 | Thesis or study | web (sources) | none at first: your own session | papers, notes status |
 
-The demos are real runs, waits cut. The people, shops and companies in them are made up, the questions between agents were typed by the person running the demo, and the mail doors there write to a folder instead of sending.
+The demos are real runs at Acme Invoicing, waits cut. Acme and everyone in it are made up (one shared made-up world: https://github.com/dave8172/quirkyworld), the questions between agents were typed by the person running the demo, and the mail doors there write to a folder instead of sending.
 
 ## How it works in pictures
 
@@ -55,7 +55,7 @@ The demos are real runs, waits cut. The people, shops and companies in them are 
 3. **First run:** a reader reads something real, a department drafts one action, and you get a card.
 4. **Day to day,** ask your assistant in plain words; it runs the agents for you:
    - "read the new mail" → `maind run mail-reader --for-human "read the new mail" "Read the new mail."`
-   - "answer Sam" → `maind run sales --for-human "answer Sam" "Answer Sam from the mail report."`
+   - "answer Tom" → `maind run sales --for-human "answer Tom" "Answer Tom from the mail report."`
    - "what's waiting for me?" → `maind status`, then `maind show <id>` prints exactly what would be sent
    - "approve it" → `maind approve <id>`, on your word only (or `later`, `decline`, `never`: see Approval cards)
 5. **End of session:** "close the session" (`update-maind`) records what changed. **Every few weeks:** "dream" (`dream-maind`) prunes the brain.
