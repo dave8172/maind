@@ -242,15 +242,15 @@ def test_cli_cards_decisions_and_background_resume(b, monkeypatch, capsys):
     assert f"{a1}  [door send] mkt:" in out and "lead@acme.example" in out
     cli.main([*brain, "show", a2])
     out = capsys.readouterr().out
-    assert "--- payload (exactly what the door gets) ---" in out and '"text": "Hi b@acme.example"' in out and "sha " in out
+    assert out.startswith(f"approval card · {a2} · door send (post) · pending") and "--- exactly what happens ---" in out
+    assert "\nHi b@acme.example\n" in out and "sha " in out
     cli.main([*brain, "approve", a1])
     assert f"resumes once these are decided too: {a2}" in capsys.readouterr().out and started() == []
     cli.main([*brain, "decline", a2, "wrong person"])
     assert "resuming run" in capsys.readouterr().out and started() == [r["run"]]  # one job on the queue, no process
     st = State(b.state)
     assert st.approval(a2)[0]["note"] == "wrong person" and st.approval(a1)[0]["decided_by"] == "human"
-    with pytest.raises(ValueError, match="already approved"):
-        cli.main([*brain, "approve", a1])
+    assert cli.main([*brain, "approve", a1]) == 1 and "already approved" in capsys.readouterr().out
     monkeypatch.setattr(doors, "resume", lambda b, run_id: {"run": "r-2", "agent": "mkt", "outcome": "paused",
                                                            "secs": 0, "proposals": ["a-x"]})
     assert cli.main([*brain, "_resume", r["run"]]) == 0

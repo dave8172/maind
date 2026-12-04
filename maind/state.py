@@ -82,8 +82,8 @@ class State:
 
     # ---- approvals ----
     def propose(self, item: dict) -> str:
-        """A card for the human. Declined means never asked again: the same proposal declined before is
-        recorded as declined at once, citing the earlier decision, and never shown."""
+        """A card for the human. "Never ask again": the same proposal the human declined that way before is
+        recorded as declined at once, citing the earlier decision, and never shown. A plain decline doesn't block it."""
         aid = new_id("a")
         item = {"id": aid, "at": now(), "status": "pending", **item}
         before = self._declined_match(item)
@@ -109,11 +109,14 @@ class State:
         return None
 
     def declined(self, agent: str | None = None) -> list[dict]:
-        """The human's declines (not repeats maind dropped), oldest first; with agent, those it drafted or would do."""
+        """The human's "never ask again" declines (not repeats maind dropped), oldest first; with agent, those it
+        drafted or would do."""
         out = []
         for p in sorted((self.root / "approvals" / "done").glob("a-*.json")):
             it = self.read(p)
             if not it or it.get("status") != "declined" or it.get("kind") == "door" or it.get("decided_by") != "human":
+                continue
+            if not it.get("never", True):  # "Decline": not this one; only "Never ask again" (and declines before 0.3.1) block it
                 continue
             if agent and agent not in (it.get("doer"), (it.get("origin") or {}).get("from")):
                 continue
@@ -164,7 +167,19 @@ class State:
                 return self.read(p), p
         raise KeyError(f"no approval {aid}")
 
-    def decide(self, aid: str, status: str, note: str = "", by: str | None = None) -> dict:
+    def later(self, aid: str, note: str = "") -> dict:
+        """"Ask me later": stays pending, unchanged, and is told again at the next session."""
+        with open(self.root / "approvals" / ".lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            item, p = self.approval(aid)
+            if item["status"] != "pending":
+                raise ValueError(f"{aid} is already {item['status']}")
+            item["later"] = {"at": now(), "note": note}
+            item.pop("noticed", None)
+            self.write(p, item)
+        return item
+
+    def decide(self, aid: str, status: str, note: str = "", by: str | None = None, **extra) -> dict:
         """Record a decision once: claimed under a lock, and only while the item is still pending.
 
         `by` is who decided ("human" from maind approve/decline); a door runs only on the human's decision."""
@@ -173,7 +188,7 @@ class State:
             item, p = self.approval(aid)
             if item["status"] != "pending":
                 raise ValueError(f"{aid} is already {item['status']}")
-            item.update(status=status, decided_at=now(), note=note, **({"decided_by": by} if by else {}))
+            item.update(status=status, decided_at=now(), note=note, **({"decided_by": by} if by else {}), **extra)
             self.write(self.root / "approvals" / "done" / f"{aid}.json", item)
             if p.parent.name == "pending":
                 p.unlink()

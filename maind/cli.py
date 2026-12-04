@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import subprocess
 import sys
@@ -9,7 +11,7 @@ import unicodedata
 from pathlib import Path
 
 from .mail import deliver, prepare as prepare_mail, start_delivery
-from . import doors, manifest, repeat, roles
+from . import cards, doors, manifest, repeat, roles
 from .scan import scan_outside
 from .models import BrainWrite, EmailDraft, FormDraft, ProposedAction
 from . import forms as formtool
@@ -267,40 +269,16 @@ def cmd_show(args):
         print(json.dumps(m, indent=2, ensure_ascii=False)[: args.chars])
     else:
         a, _ = st.approval(args.id)
-        if a["kind"] == "email":
-            print(_email_card(a))
-        elif a["kind"] == "form":
-            print(_form_card(a))
-        elif a["kind"] == "door":
-            print(_door_card(a))
-        else:
-            print(json.dumps(a, indent=2, ensure_ascii=False)[: args.chars])
+        print(cards.render(a)[: max(args.chars, 8000)])
     return 0
 
 
-def _email_card(a: dict) -> str:
-    e = a["email"]
-    lines = [f"{a['id']} · email · {e['type']} · drafted by {a['doer']} · {a['status']}",
-             f"why:     {e['why']}", f"from:    {e['from']}", f"to:      {e['to']}", f"subject: {e['subject']}",
-             "--- body (exactly what will be sent) ---", e["body"].rstrip(), "--- end ---",
-             f"checks: passed · sha {a['sha']}"]
-    for n in a.get("repeat") or []:
-        lines.append(f"note: {_esc(n, 200)}")
-    if a.get("standing"):
-        lines.append(f"a card, not a standing rule: {a['standing']}")
-    if (a.get("decided_by") or "").startswith("rule:"):
-        lines.append(f"approved by standing rule {a['decided_by'][5:]} (the owner's, in the manifest)")
-    d = a.get("delivery")
-    if d:
-        lines.append(f"delivery: {d['state']} at {d['at']}" + (f"\n{d['output'][-600:]}" if d.get("output") and d["state"] == "failed" else ""))
-    return "\n".join(lines)
+def _email_card(a: dict) -> str:  # one approval card for every kind (maind.cards)
+    return cards.render(a)
 
 
-def _door_card(a: dict) -> str:
-    lines = [f"{a['id']} · door {a['door']} ({a['door_kind']}) · called by {a['doer']} in run {a['run']} · {a['status']}",
-             f"why:     {_esc(a.get('why', ''), 300)}", "--- payload (exactly what the door gets) ---",
-             _esc(json.dumps(a["payload"], indent=1, ensure_ascii=False), 8000), "--- end ---", f"sha {a['sha']}"]
-    return "\n".join(lines)
+def _door_card(a: dict) -> str:  # one approval card for every kind (maind.cards)
+    return cards.render(a)
 
 
 def cmd_resume(args):
@@ -314,35 +292,8 @@ def cmd_resume(args):
     return 0 if r.get("outcome") in ("clean", "paused") else 3
 
 
-def _form_card(a: dict) -> str:
-    fm = a["form"]
-    lines = [f"{a['id']} · form · drafted by {a['doer']} · {a['status']}",
-             f"why:     {_esc(a.get('why', ''), 300)}", f"company: {_esc(fm['company'], 120)}",
-             f"role:    {_esc(fm['role'], 200)}", f"form:    {_esc(fm['url'], 300)}  ({_esc(fm['title'], 120)}, {fm['fields']} fields)"]
-    if fm.get("login"):
-        lines.append(f"login:   signs in as {_esc(fm['login_as'], 120)} (saved login '{fm['login']}')")
-    if fm.get("captcha"):
-        lines.append(f"captcha: {fm['captcha']}" + ("" if fm["captcha"].startswith("invisible") else ": filled, then left for the owner to submit"))
-    lines.append("--- answers (exactly what will be entered) ---")
-    for label, v in fm["answers"].items():
-        val = ", ".join(v) if isinstance(v, list) else ("yes" if v is True else "no" if v is False else str(v))
-        lines.append(f"[{_esc(label, 160)}]\n  {val}" if "\n" not in val else f"[{_esc(label, 160)}]\n" + "\n".join("  " + x for x in val.splitlines()))
-    lines.append("--- end ---")
-    for n in a.get("repeat") or []:
-        lines.append(f"note: {_esc(n, 200)}")
-    if fm.get("missing_required"):
-        lines.append("required but unanswered: " + "; ".join(_esc(x, 100) for x in fm["missing_required"]))
-    if a.get("preview"):
-        pv = a["preview"]
-        lines.append(f"filled form (nothing sent): {pv['shot']}" if pv["state"] == "previewed" else f"preview: {pv['state']} · {_esc(pv.get('note', ''), 200)}")
-        for label, got in (pv.get("picked") or {}).items():
-            lines.append(f"picked from the site's list: [{_esc(label, 100)}] {_esc(got, 160)}")
-    lines.append(f"sha {a['sha'][:12]}")
-    d = a.get("delivery")
-    if d:
-        lines.append(f"delivery: {d['state']} at {d['at']}" + (f" · {_esc(d.get('output', ''), 600)}" if d.get("output") else "")
-                     + (f"\nscreenshots: {d['shots']}" if d.get("shots") else ""))
-    return "\n".join(lines)
+def _form_card(a: dict) -> str:  # one approval card for every kind (maind.cards)
+    return cards.render(a)
 
 
 def cmd_deliver(args):
@@ -426,7 +377,7 @@ def cmd_vault(args):
                 print(f"  {r['id']}  {r['state']:<9} {_esc(r['why'], 80)}  {r['url'] if r['state'] == 'open' else ''}")
         elif args.vault_cmd == "mcp":
             from .vault_mcp import main as serve_mcp
-            return serve_mcp(root)
+            return serve_mcp(root, b.path)
         elif args.vault_cmd == "reopen":
             r = formtool.reopen(root, args.request)
             print(f"{r['id']}: {r.get('url') or 'no link yet (state ' + r['state'] + ')'}")
@@ -438,43 +389,59 @@ def cmd_vault(args):
     return 0
 
 
-def cmd_decide(args, status: str):
+def cmd_decide(args, choice: str):
     b = _brain(args)
+    try:
+        for line in decide(b, args.id, choice, args.note or getattr(args, "reason", None) or "", via="terminal"):
+            print(line)
+    except (KeyError, ValueError) as e:
+        print(f"{args.id}: {e}")
+        return 1
+    return 0
+
+
+def decide(b, aid: str, choice: str, note: str = "", via: str = "terminal") -> list[str]:
+    """The owner's choice on an approval card (maind.cards): approve, later, decline or never. Lines for them.
+    Called only with the human's own word: from the terminal, or from their click on the in-chat form."""
     st = State(b.state)
-    item = st.decide(args.id, status, args.note or getattr(args, "reason", None) or "", by="human")
-    print(f"{args.id}: {status}")
+    if choice == "later":
+        st.later(aid, note)
+        return [f"{aid}: asked again at the next session"]
+    status = "approved" if choice == "approve" else "declined"
+    item = st.decide(aid, status, note, by="human", via=via, **({"never": choice == "never"} if status == "declined" else {}))
+    out = [f"{aid}: {status}" + (" · never asked again" if choice == "never" else "")]
     from . import jobs
     if item["kind"] == "learn" and status == "approved":
         try:
-            print(f"standing rule {jobs.add_rule(b, item['rule'])} added to {b.path}")
+            out.append(f"standing rule {jobs.add_rule(b, item['rule'])} added to {b.path}")
         except jobs.JobError as e:
-            print(f"not added: {e}")
+            out.append(f"not added: {e}")
     moved = jobs.on_decision(b, item)
     if moved:
-        print(moved)
+        out.append(moved)
     if item["kind"] == "door":  # approved or declined, the paused run resumes with the owner's decision
-        print(doors.after_decision(st, b, item))
+        out.append(doors.after_decision(st, b, item))
     elif status == "approved":
         if item["kind"] == "form":
-            log = formtool.start(st, args.id, b.path)
-            print(f"queued to fill in the background, one job at a time: {item['text']}")
-            print(f"check: maind show {args.id}   log: {log}")
+            log = formtool.start(st, aid, b.path)
+            out += [f"queued to fill in the background, one job at a time: {item['text']}", f"check: maind show {aid}   log: {log}"]
         elif item["kind"] == "email":
-            log = start_delivery(st, args.id, b.path)
-            print(f"queued to send in the background, one job at a time (the mail tool paces each mailbox): {item['text']}")
-            print(f"check: maind show {args.id}   log: {log}")
+            log = start_delivery(st, aid, b.path)
+            out += [f"queued to send in the background, one job at a time (the mail tool paces each mailbox): {item['text']}",
+                    f"check: maind show {aid}   log: {log}"]
         elif item["kind"] == "writes":
             writes = [BrainWrite.model_validate(w) for w in item["writes"]]
-            for line in apply_writes(b, item["doer"], writes, f"approved {args.id}"):
-                print("applied: " + line)
-            _apply_records(b, item["doer"], item.get("records") or [], f"approved {args.id}", item.get("run", ""))
+            out += ["applied: " + line for line in apply_writes(b, item["doer"], writes, f"approved {aid}")]
+            with contextlib.redirect_stdout(io.StringIO()) as buf:
+                _apply_records(b, item["doer"], item.get("records") or [], f"approved {aid}", item.get("run", ""))
+            out += [x for x in buf.getvalue().splitlines() if x]
         elif item["kind"] == "learn":
             pass
         elif item["doer"] == b.m.brain.orchestrator or item["doer"] == "human":
-            print(f"the orchestrator does it now: {item['text']}")
+            out.append(f"the orchestrator does it now: {item['text']}")
         else:
-            print(f"next: maind run {item['doer']} --approval {args.id}")
-    return 0
+            out.append(f"next: maind run {item['doer']} --approval {aid}")
+    return out
 
 
 def _apply_records(b, agent, raw, message, run):
@@ -904,12 +871,13 @@ def main(argv=None) -> int:
     p.add_argument("id")
     p.add_argument("--chars", type=int, default=4000)
     p.set_defaults(f=cmd_show)
-    for name, status in (("approve", "approved"), ("decline", "declined")):
-        p = sub.add_parser(name, help=f"{name} a pending item (the human's word only)")
+    for name, what in (("approve", "do it"), ("later", "keep it pending; told again at the next session"),
+                       ("decline", "not this one (it may be proposed again)"), ("never", "decline, and never asked again")):
+        p = sub.add_parser(name, help=f"approval card: {what} (the human's word only)")
         p.add_argument("id")
         p.add_argument("reason", nargs="?", help="the owner's words, passed on with the decision (a declined door's reason)")
         p.add_argument("--note")
-        p.set_defaults(f=lambda a, s=status: cmd_decide(a, s))
+        p.set_defaults(f=lambda a, c=name: cmd_decide(a, c))
     p = sub.add_parser("clear", help="the human clears a suspended agent; release or drop its held items")
     p.add_argument("agent")
     p.add_argument("--release", nargs="*")

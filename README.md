@@ -57,7 +57,7 @@ The demos are real runs, waits cut. The people, shops and companies in them are 
    - "read the new mail" → `maind run mail-reader --for-human "read the new mail" "Read the new mail."`
    - "answer Sam" → `maind run sales --for-human "answer Sam" "Answer Sam from the mail report."`
    - "what's waiting for me?" → `maind status`, then `maind show <id>` prints exactly what would be sent
-   - "approve it" → `maind approve <id>`, on your word only
+   - "approve it" → `maind approve <id>`, on your word only (or `later`, `decline`, `never`: see Approval cards)
 5. **End of session:** "close the session" (`update-maind`) records what changed. **Every few weeks:** "dream" (`dream-maind`) prunes the brain.
 6. **If something is flagged,** maind says so and holds the output. You read it and decide; only you clear it (`maind clear`).
 
@@ -121,7 +121,7 @@ maind run <agent> --for-human "<your words>" "<task>"   # run an agent on your r
 maind ask <agent> --from <agent> "<question>"           # agent to agent: actions wait for you
 maind status [--brief]           # suspended agents, held items, approvals, asks (wire --brief into SessionStart)
 maind show <id>                  # a held item (escaped) or an approval card (the exact payload)
-maind approve <id> · maind decline <id> [reason]        # your word only
+maind approve|later|decline|never <id> [comment]     # your word only: the approval card's four choices
 maind clear <agent> --release <q-…> --drop <q-…>        # your word only
 maind brief [mail|jobs]          # outcomes of sends and job runs, each told once
 maind job start <job> --once|--routine "<your words>" [--budget 2 --steps 30 --hours 12]   # hand work over; close the session

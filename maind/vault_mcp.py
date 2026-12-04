@@ -8,6 +8,11 @@ For the trusted session the owner talks to (the orchestrator), not for outside a
   may keep form answers, a password must not pass through it. What the owner enters goes from their app to this server and
   into the vault; the tool's result to the model says only how many answers were saved.
 - If the owner's app can't show a form (no elicitation support, or they dismiss it), the result carries the one-time link.
+- approval_cards(): the approval cards waiting for the owner (maind.cards), one line each.
+- ask_approval(card_id): asks one approval card as a form in the owner's app: the card's text, then Approve, Ask me later,
+  Decline or Never ask again, and an optional comment. The owner's click goes from their app to this server, which
+  records it as theirs (the same as `maind approve|later|decline|never` in their terminal); the model only sees the
+  outcome. An app that can't show forms gets the card's text back, to ask with its own question dialog.
 
 Usage: maind vault mcp  (registered with `claude mcp add`)
 """
@@ -19,7 +24,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import vault
+from . import cards, vault
 
 TOOLS = [
     {"name": "pending_questions", "description": "Open vault requests waiting for the human's answers: id, what for, the questions. No values.",
@@ -28,12 +33,19 @@ TOOLS = [
                                           "Their answers go straight into the vault; you get back only how many were saved."),
      "inputSchema": {"type": "object", "additionalProperties": False, "required": ["request_id"],
                      "properties": {"request_id": {"type": "string", "description": "a v-… id from pending_questions or a run report"}}}},
+    {"name": "approval_cards", "description": "The approval cards waiting for the human (emails, forms, door calls, writes, proposals): id and one line each.",
+     "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False}},
+    {"name": "ask_approval", "description": ("Show the human one approval card inside their chat app, as a form: exactly what will happen, then "
+                                             "Approve, Ask me later, Decline or Never ask again, with an optional comment. Their choice is "
+                                             "recorded straight from their app; you get back the outcome. Ask one card at a time."),
+     "inputSchema": {"type": "object", "additionalProperties": False, "required": ["card_id"],
+                     "properties": {"card_id": {"type": "string", "description": "an a-… id from approval_cards or maind status"}}}},
 ]
 
 
 class Server:
-    def __init__(self, root: Path, rx=None, tx=None):
-        self.root, self.rx, self.tx = Path(root), rx or sys.stdin, tx or sys.stdout
+    def __init__(self, root: Path, rx=None, tx=None, brain: Path | None = None):
+        self.root, self.rx, self.tx, self.brain = Path(root), rx or sys.stdin, tx or sys.stdout, brain
         self.caps: dict = {}
         self.n = 0
 
@@ -103,6 +115,44 @@ class Server:
         return f"Saved {len(req['fields'])} answers for “{req['why']}”. The waiting form is being prepared again."
 
 
+    def cards(self) -> str:
+        from .state import State
+        pend = State(self.root).pending()
+        if not pend:
+            return "No approval cards waiting."
+        return "\n".join(f"{a['id']}: {cards.approval(a)['what']} · {cards._one(cards.approval(a)['to'] or a.get('text', ''), 120)}"
+                         for a in pend)
+
+    def ask_card(self, aid: str) -> str:
+        from .state import State
+        a, _ = State(self.root).approval(aid)
+        text = cards.render(a)
+        if a.get("status") != "pending":
+            return f"{aid} is already {a.get('status')}.\n{text}"
+        el = self.caps.get("elicitation")
+        if el is None or (el and "form" not in el):
+            return ("The owner's app can't show a form here. Ask them with your own question dialog, one card, these four "
+                    "choices in this order: Approve, Ask me later, Decline, Never ask again (plus their comment), then run "
+                    f"`maind <approve|later|decline|never> {aid} [comment]`.\n\n{text}")
+        res = self.call_client("elicitation/create", {"mode": "form", "message": text, "requestedSchema": cards.form_schema()})
+        if res.get("action") != "accept":
+            return f"The owner closed the card without choosing; {aid} stays pending."
+        c = res.get("content") or {}
+        choice, note = str(c.get("choice", "")), str(c.get("comment", "") or "")[:1000]
+        if choice not in cards.CHOICES:
+            return f"No choice made; {aid} stays pending." + (f" Their comment: {note}" if note else "")
+        if self.brain is None:
+            return f"The owner chose {cards.LABELS[choice]}, but this server has no brain to record it in: run `maind {choice} {aid}`."
+        from . import manifest
+        from .cli import decide
+        import contextlib
+        import io
+        with contextlib.redirect_stdout(io.StringIO()) as buf:  # stdout is this server's line to the app: nothing else may write there
+            lines = decide(manifest.load(self.brain), aid, choice, note, via="chat form")
+        lines += [x for x in buf.getvalue().splitlines() if x]
+        return "\n".join([f"The owner chose {cards.LABELS[choice]}" + (f", with the comment: {note}" if note else "") + ".", *lines])
+
+
 def home_waiting(root: Path) -> set[str]:
     d = Path(root) / "forms" / "waiting"
     return {p.stem for p in d.glob("v-*.json")} if d.exists() else set()
@@ -158,10 +208,14 @@ def handle(srv: Server, msg: dict) -> dict | None:
                 text = srv.pending()
             elif p.get("name") == "ask_human":
                 text = srv.ask(str(a.get("request_id", "")))
+            elif p.get("name") == "approval_cards":
+                text = srv.cards()
+            elif p.get("name") == "ask_approval":
+                text = srv.ask_card(str(a.get("card_id", "")))
             else:
                 return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "unknown tool"}}
             res = {"content": [{"type": "text", "text": text}], "isError": False}
-        except vault.VaultError as ex:
+        except (vault.VaultError, KeyError, ValueError) as ex:
             res = {"content": [{"type": "text", "text": str(ex)}], "isError": True}
     elif method == "ping":
         res = {}
@@ -170,8 +224,8 @@ def handle(srv: Server, msg: dict) -> dict | None:
     return {"jsonrpc": "2.0", "id": mid, "result": res}
 
 
-def main(root: Path) -> int:
-    srv = Server(root)
+def main(root: Path, brain: Path | None = None) -> int:
+    srv = Server(root, brain=brain)
     for line in srv.rx:
         try:
             msg = json.loads(line)
