@@ -401,7 +401,7 @@ def test_a_declined_rule_is_never_offered_again_and_one_decline_of_mail_stops_th
     b = _door_brain(tmp_path)
     _approved_emails(b, 5)
     offered = jobs.learn(b, JOB)
-    State(b.state).decide(offered[0], "declined", by="human")
+    State(b.state).decide(offered[0], "declined", by="human", never=True)
     again = jobs.learn(b, JOB)
     assert State(b.state).pending() == [] and State(b.state).approval(again[0])[0]["decided_by"] == "rule:declined-before"
     b = _door_brain(tmp_path / "two")

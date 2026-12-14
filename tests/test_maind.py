@@ -847,7 +847,7 @@ def test_declined_means_never_asked_again(brain):
     st = State(brain.state)
     first = st.propose({"kind": "action", "doer": "human", "origin": {"type": "agent", "from": "mkt"},
                         "text": "Sam updates the bio:  I test agents."})
-    st.decide(first, "declined", "not required", by="human")
+    st.decide(first, "declined", "not required", by="human", never=True)
     again = st.propose({"kind": "action", "doer": "human", "origin": {"type": "agent", "from": "mkt"},
                         "text": "sam updates the bio: I test agents."})
     assert st.pending() == []  # the repeat never becomes a card

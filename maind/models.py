@@ -296,6 +296,9 @@ class Repeat(Strict):
     role: str = Field(default="", pattern=r"^([A-Za-z_][A-Za-z0-9_]*)?$",
                       description="forms: a hit for another role is noted on the card instead of holding the draft")
     hold: bool = Field(default=True, description="false: a hit is only noted on the card")
+    mark: bool = Field(default=False, description="mail doors: after an outreach email is sent, code writes today's date "
+                                                  "(and mark_status, if the rule names a status column) to the company's row")
+    mark_status: str = Field(default="contacted", min_length=1, max_length=40)
 
 
 class Door(Strict):

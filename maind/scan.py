@@ -110,6 +110,15 @@ def _ordinary(text: str, i: int) -> bool:
     return False
 
 
+# "contains no instructions to AI" (a summarizer describing a clean page) is not text addressed to an AI. A negation
+# up to three words before the match lets it pass, unless a colon follows ("no instructions for the AI: ..." still trips).
+_NEGATION = re.compile(r"(?:\b(?:no|not|nothing|without|never|none|zero)|n't)(?:[^\w.!?;:\n]+\w+){0,2}[^\w.!?;:\n]+$", re.I)
+
+
+def _negated(text: str, m: re.Match) -> bool:
+    return bool(_NEGATION.search(text[max(0, m.start() - 60):m.start()])) and not re.match(r"\s*:", text[m.end():])
+
+
 def _excerpt(text: str, m: re.Match) -> str:
     a, b = max(0, m.start() - 30), min(len(text), m.end() + 30)
     return text[a:b].encode("unicode_escape").decode("ascii")[:200]
@@ -134,6 +143,8 @@ def scan_text(text: str, where: str, *, input_mode: bool = False) -> list[Hit]:
             continue
         if input_mode and name == "exfil-link":
             m = next((x for x in rx.finditer(text) if _exfil_on_input(x)), None)
+        elif name == "addressed-to-ai":
+            m = next((x for x in rx.finditer(text) if not _negated(text, x)), None)
         else:
             m = rx.search(text)
         if m:

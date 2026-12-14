@@ -165,3 +165,32 @@ def test_check_refuses_bad_rules(tmp_path):
     assert "standing routine: two rules share this name" in errs
     assert "door nope isn't a mail door" in errs and 'to lists addresses or "@domain" entries' in errs
     assert manifest.check(_brain(tmp_path, doors=ROUTINE)) == []
+
+
+def test_a_sent_outreach_marks_its_crm_row(tmp_path, sends, capsys):
+    import sqlite3
+    b = _b(tmp_path, rules="""
+        [[door.repeat]]
+        section = "marketing"
+        db = "crm.sqlite"
+        table = "crm"
+        date = "last_contacted"
+        days = 30
+        status = "status"
+        mark = true
+""")
+    db = tmp_path / "co" / "mkt" / "crm.sqlite"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE crm (company TEXT, status TEXT, last_contacted TEXT)")
+    con.execute("INSERT INTO crm VALUES ('Globex', 'not_contacted', '')")
+    con.commit()
+    con.close()
+    r = _run(b, tmp_path, {**EMAIL, "type": "outreach", "company": "Globex Ltd", "thread": "", "answers": ""})
+    aid = r["proposals"][0]
+    State(b.state).decide(aid, "approved", by="human")
+    assert main(["--brain", str(b.path), "_deliver", aid]) == 0
+    assert "crm: Globex Ltd marked" in capsys.readouterr().out
+    con = sqlite3.connect(db)
+    status, when = con.execute("SELECT status, last_contacted FROM crm").fetchone()
+    con.close()
+    assert status == "contacted" and when and _card(b, aid)["delivery"]["crm"][0].startswith("crm: Globex Ltd marked")

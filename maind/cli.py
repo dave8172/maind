@@ -5,6 +5,7 @@ import argparse
 import contextlib
 import io
 import json
+import sqlite3
 import subprocess
 import sys
 import unicodedata
@@ -313,6 +314,16 @@ def cmd_deliver(args):
             return 1
     d = deliver(st, args.id)
     print(f"{args.id}: {d['state']}")
+    if d["state"] == "sent" and (item.get("email") or {}).get("type") == "outreach":
+        try:
+            notes = repeat.mark(b, roles.door_of(b, item.get("doer", ""), "mail"), item["email"].get("company", ""))
+        except (sqlite3.Error, ValueError, KeyError) as e:
+            notes = [f"CRM not marked: {type(e).__name__}: {str(e)[:150]}"]
+        if notes:
+            cur, p = st.approval(args.id)
+            cur["delivery"]["crm"] = notes
+            State.write(p, cur)
+            print("\n".join(notes))
     return 0 if d["state"] == "sent" else 1
 
 
@@ -397,6 +408,16 @@ def cmd_decide(args, choice: str):
     except (KeyError, ValueError) as e:
         print(f"{args.id}: {e}")
         return 1
+    return 0
+
+
+def cmd_ask_again(args):
+    try:
+        State(_brain(args).state).ask_again(args.id)
+    except (KeyError, ValueError) as e:
+        print(f"{args.id}: {e}")
+        return 1
+    print(f"{args.id}: still declined; the same proposal makes a card again if it comes back")
     return 0
 
 
@@ -561,7 +582,8 @@ def cmd_brief(args):
             d = it.get("delivery") or {}
             why = f" · {_esc(d.get('output', ''), 160)}" if state == "failed" else (" · its process is gone: check the log before resending" if state == "stuck" else "")
             rule = f" · by standing rule {it['decided_by'][5:]}" if (it.get("decided_by") or "").startswith("rule:") else ""
-            print(f"{state:<7} {d.get('at', '')[:16]}  {it['email']['type']} to {_esc(it['email']['to'], 60)}: {_esc(it['email']['subject'], 80)}{rule}{why}")
+            crm = "".join(f" · {_esc(n, 120)}" for n in d.get("crm") or [] if "not marked" in n)  # a row to fix by hand
+            print(f"{state:<7} {d.get('at', '')[:16]}  {it['email']['type']} to {_esc(it['email']['to'], 60)}: {_esc(it['email']['subject'], 80)}{rule}{why}{crm}")
     for it in flight:
         print(f"{'sending' if it in mail['sending'] else 'queued':<7} {'':16}  {it['email']['type']} to {_esc(it['email']['to'], 60)}: {_esc(it['email']['subject'], 80)}")
     st.mark_told(done)
@@ -878,6 +900,9 @@ def main(argv=None) -> int:
         p.add_argument("reason", nargs="?", help="the owner's words, passed on with the decision (a declined door's reason)")
         p.add_argument("--note")
         p.set_defaults(f=lambda a, c=name: cmd_decide(a, c))
+    p = sub.add_parser("ask-again", help="undo a 'never ask again' decline (the human's word only)")
+    p.add_argument("id")
+    p.set_defaults(f=cmd_ask_again)
     p = sub.add_parser("clear", help="the human clears a suspended agent; release or drop its held items")
     p.add_argument("agent")
     p.add_argument("--release", nargs="*")

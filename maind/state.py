@@ -83,7 +83,8 @@ class State:
     # ---- approvals ----
     def propose(self, item: dict) -> str:
         """A card for the human. "Never ask again": the same proposal the human declined that way before is
-        recorded as declined at once, citing the earlier decision, and never shown. A plain decline doesn't block it."""
+        recorded as declined at once, citing the earlier decision, and never shown. A plain decline doesn't block it,
+        and nor does a decline that doesn't say (`never` missing: a card from before 0.3.1, or a note asking for a fix)."""
         aid = new_id("a")
         item = {"id": aid, "at": now(), "status": "pending", **item}
         before = self._declined_match(item)
@@ -99,12 +100,21 @@ class State:
     def _same(text) -> str:
         return " ".join(str(text or "").lower().split())
 
+    @classmethod
+    def _key(cls, item: dict) -> tuple:
+        """What makes two proposals "the same". An email's card line is only its recipient and subject, which every
+        redraft and every later reply in a thread share, so an email is the same only with the same body too."""
+        key = (item.get("kind"), cls._same(item.get("text")))
+        if item.get("kind") == "email":
+            key += (cls._same((item.get("email") or {}).get("body")),)
+        return key
+
     def _declined_match(self, item: dict) -> dict | None:
         if item.get("kind") == "door" or not self._same(item.get("text")):
             return None  # a door call is one run's request; its decline goes back to that run
-        key = (item.get("kind"), self._same(item.get("text")))
+        key = self._key(item)
         for d in self.declined():
-            if (d.get("kind"), self._same(d.get("text"))) == key:
+            if self._key(d) == key:
                 return d
         return None
 
@@ -116,7 +126,7 @@ class State:
             it = self.read(p)
             if not it or it.get("status") != "declined" or it.get("kind") == "door" or it.get("decided_by") != "human":
                 continue
-            if not it.get("never", True):  # "Decline": not this one; only "Never ask again" (and declines before 0.3.1) block it
+            if not it.get("never", False):  # only "Never ask again" blocks; "Decline" (or a decline that doesn't say) is this one only
                 continue
             if agent and agent not in (it.get("doer"), (it.get("origin") or {}).get("from")):
                 continue
@@ -166,6 +176,17 @@ class State:
             if p.exists():
                 return self.read(p), p
         raise KeyError(f"no approval {aid}")
+
+    def ask_again(self, aid: str) -> dict:
+        """Undo a "Never ask again": the decline stands, but the same proposal makes a card again when it comes back."""
+        with open(self.root / "approvals" / ".lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            item, p = self.approval(aid)
+            if item.get("status") != "declined" or item.get("decided_by") != "human" or not item.get("never", False):
+                raise ValueError(f"{aid} is not a 'never ask again' decline")
+            item.update(never=False, asked_again=now())
+            self.write(p, item)
+        return item
 
     def later(self, aid: str, note: str = "") -> dict:
         """"Ask me later": stays pending, unchanged, and is told again at the next session."""

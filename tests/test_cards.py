@@ -51,6 +51,36 @@ def test_decline_is_this_one_never_is_for_good(brain):
     assert st.pending() == [] and State(brain.state).approval(third)[0]["decided_by"] == "rule:declined-before"
 
 
+def test_a_decline_that_doesnt_say_never_is_plain_and_never_can_be_undone(brain, capsys):
+    st = State(brain.state)
+    old = _action(st)
+    st.decide(old, "declined", "add a pitch", by="human")  # a card from before 0.3.1: no `never` field
+    assert "never" not in st.approval(old)[0]
+    again = _action(st)
+    assert [p["id"] for p in st.pending()] == [again]  # the fix the note asked for reaches the owner
+    decide(brain, again, "never", "no bio changes")
+    assert st.pending() == [] and st.approval(_action(st))[0]["decided_by"] == "rule:declined-before"
+    assert main(["--brain", str(brain.path), "ask-again", old]) == 1  # not a "never": nothing to undo
+    assert main(["--brain", str(brain.path), "ask-again", again]) == 0
+    item = st.approval(again)[0]
+    assert item["status"] == "declined" and item["never"] is False and item["asked_again"]
+    back = _action(st)
+    assert [p["id"] for p in st.pending()] == [back]
+
+
+def _email(st, body, subject="Re: your question", to="sam@example.com"):
+    return st.propose({"kind": "email", "doer": "mkt", "origin": {"type": "agent", "from": "mkt"},
+                       "text": f"reply to {to}: {subject}", "email": {"to": to, "subject": subject, "body": body}})
+
+
+def test_never_on_one_email_doesnt_block_the_thread(brain):
+    st = State(brain.state)
+    decide(brain, _email(st, "Thanks, here is the link."), "never", "wrong tone")
+    assert st.approval(_email(st, "thanks,  here is the link."))[0]["decided_by"] == "rule:declined-before"
+    later = _email(st, "Following up on the trial you asked about.")  # same recipient and subject, another email
+    assert [p["id"] for p in st.pending()] == [later]
+
+
 def test_later_keeps_it_pending_and_tells_again(brain):
     st = State(brain.state)
     aid = _action(st)
@@ -111,3 +141,25 @@ def test_closed_form_or_no_forms_leaves_it_pending(brain):
     out = _call(srv, "ask_approval", {"card_id": aid})
     assert "Approve, Ask me later, Decline, Never ask again" in out and "approval card · " in out
     assert st.approval(aid)[0]["status"] == "pending"
+
+
+def test_a_form_the_app_never_shows_times_out_and_the_card_goes_to_the_chat(brain):
+    import os
+    st = State(brain.state)
+    aid, other = _action(st), _action(st, "Sam posts the demo")
+    r, w = os.pipe()  # a client that says it shows forms, then never answers
+    tx = io.StringIO()
+    srv = Server(st.root, os.fdopen(r), tx, brain=brain.path)
+    srv.wait = 0.3
+    handle(srv, {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"capabilities": {"elicitation": {"form": {}}}}})
+    out = _call(srv, "ask_approval", {"card_id": aid})
+    assert "didn't show" in out and "stays pending" in out and "approval card · " in out
+    assert "Approve, Ask me later, Decline, Never ask again" in out
+    sent = [json.loads(x) for x in tx.getvalue().splitlines()]
+    assert sent[-1]["method"] == "notifications/cancelled" and sent[-1]["params"]["requestId"] == sent[-2]["id"]
+    n = len(sent)
+    assert "can't show a form here" in _call(srv, "ask_approval", {"card_id": other})  # no second wait
+    assert len(tx.getvalue().splitlines()) == n  # nothing more sent to the client
+    assert [p["status"] for p in st.pending()] == ["pending", "pending"]
+    assert handle(srv, {"jsonrpc": "2.0", "id": sent[-2]["id"], "result": {"action": "accept"}}) is None  # a late answer
+    os.close(w)

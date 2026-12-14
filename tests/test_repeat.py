@@ -101,3 +101,33 @@ def test_unknown_role_counts_as_the_same(tmp_path):
     sqlite3.connect(tmp_path / "crm.sqlite").execute("UPDATE jobs SET role='Unknown' WHERE company='Old Co'").connection.commit()
     held, _ = repeat.verdict(repeat.hits(b, door, "Old Co", date(2026, 1, 10)), "AI Engineer")
     assert held
+
+
+MARK = Repeat(section="contacts", db="crm.sqlite", table="consulting", date="last_contacted", days=90,
+              status="status", mark=True, mark_status="contacted")
+
+
+def test_a_sent_outreach_marks_the_companys_row(tmp_path):
+    b, _ = brain(tmp_path, [])
+    door = Door(name="mail", kind="mail", command="mailtool", owner="mkt", repeat=[MARK])
+    con = sqlite3.connect(tmp_path / "crm.sqlite")
+    con.executemany("INSERT INTO consulting VALUES (?,?,?)", [("Globex Ltd", "not_contacted", ""),
+                                                             ("Twin", "not_contacted", ""), ("twin inc", "lead", "")])
+    con.commit()
+    con.close()
+    assert repeat.verdict(repeat.hits(b, door, "Globex", TODAY)) == (None, [])
+    notes = repeat.mark(b, door, "Globex", TODAY)
+    assert notes and "marked last_contacted=2026-12-04, status=contacted" in notes[0]
+    con = sqlite3.connect(tmp_path / "crm.sqlite")
+    assert con.execute("SELECT status, last_contacted FROM consulting WHERE company='Globex Ltd'").fetchone() == ("contacted", "2026-12-04")
+    assert con.execute("SELECT agent, reason FROM _maind_log").fetchall() == [("door:mail", "outreach email sent")]
+    con.close()
+    assert repeat.verdict(repeat.hits(b, door, "Globex", TODAY))[0]  # the next draft to them is held at once
+    assert "2 rows for Twin, not marked" in repeat.mark(b, door, "Twin", TODAY)[0]
+    assert "0 rows for Nobody, not marked" in repeat.mark(b, door, "Nobody", TODAY)[0]
+    assert repeat.mark(b, Door(name="mail2", kind="mail", command="x", owner="mkt", repeat=[CONSULT]), "Acme AI", TODAY) == []
+
+
+def test_mark_is_for_mail_doors(tmp_path):
+    b, door = brain(tmp_path, [MARK])
+    assert any("mark applies to mail doors only" in e for e in repeat.problems(b))

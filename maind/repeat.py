@@ -6,6 +6,7 @@ a note to the card. Replies and follow-ups are never checked: they belong to a t
 """
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from datetime import date, timedelta
@@ -34,6 +35,8 @@ def problems(b) -> list[str]:
         if d.repeat and d.kind not in ("mail", "form"):
             errs.append(f"door {d.name}: repeat checks apply to mail and form doors only")
         for r in d.repeat:
+            if r.mark and d.kind != "mail":
+                errs.append(f"door {d.name}: mark applies to mail doors only")
             try:
                 _db(b, r)
             except KeyError:
@@ -94,3 +97,38 @@ def checker(b, door):
     if not door or not door.repeat:
         return None
     return lambda company, role="": verdict(hits(b, door, company), role)
+
+
+def mark(b, door, company: str, today: date | None = None) -> list[str]:
+    """After an outreach email is sent: the company's row gets today's date (and the rule's mark_status), so counts
+    read right and the next repeat check sees it at once. Code, not the agent; logged and committed like any record
+    change. Exactly one matching row, or nothing changes and the note says why."""
+    from contextlib import closing
+
+    from . import records
+    key, out = norm(company), []
+    for r in (door.repeat if door and key else []):
+        if not r.mark:
+            continue
+        p = _db(b, r)
+        if not p.exists():
+            out.append(f"{r.table}: no database, not marked")
+            continue
+        with closing(sqlite3.connect(p)) as con:
+            rows = [i for i, c in con.execute(f'SELECT rowid, "{r.company}" FROM "{r.table}"') if norm(str(c or "")) == key]
+            if len(rows) != 1:
+                out.append(f"{r.table}: {len(rows)} rows for {company}, not marked")
+                continue
+            before = records._row(con, r.table, rows[0])
+            assign = [(r.date, (today or date.today()).isoformat())] + ([(r.status, r.mark_status)] if r.status else [])
+            con.execute(f'UPDATE "{r.table}" SET ' + ", ".join(f'"{k}" = ?' for k, _ in assign) + " WHERE rowid = ?",
+                        [v for _, v in assign] + [rows[0]])
+            records._ensure_log(con)
+            con.execute(f"insert into {records.LOG} values (?,?,?,?,?,?,?,?,?)",
+                        (records.now(), f"door:{door.name}", "", r.table, rows[0], "update",
+                         json.dumps(before, ensure_ascii=False), json.dumps(records._row(con, r.table, rows[0]), ensure_ascii=False),
+                         "outreach email sent"))
+            con.commit()
+        out.append(f"{r.table}: {company} marked " + ", ".join(f"{k}={v}" for k, v in assign) + "; "
+                   + records._commit(records.dump(p), f"door-{door.name}", f"{company}: outreach sent"))
+    return out
