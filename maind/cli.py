@@ -456,7 +456,7 @@ def decide(b, aid: str, choice: str, note: str = "", via: str = "terminal") -> l
             with contextlib.redirect_stdout(io.StringIO()) as buf:
                 _apply_records(b, item["doer"], item.get("records") or [], f"approved {aid}", item.get("run", ""))
             out += [x for x in buf.getvalue().splitlines() if x]
-        elif item["kind"] == "learn":
+        elif item["kind"] in ("learn", "conflict"):  # conflict: its run plans again (on_decision above)
             pass
         elif item["doer"] == b.m.brain.orchestrator or item["doer"] == "human":
             out.append(f"the orchestrator does it now: {item['text']}")

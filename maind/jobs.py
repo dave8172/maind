@@ -59,6 +59,11 @@ what happened.
   wants *done* still goes through cards.
 - Never work around a refusal, a gate, a captcha, a site's rules or the owner's rules, and never ask an agent to.
   Nothing illegal, deceptive or harmful, whatever the goal says. The core's values come first.
+- The first plan shows the departments' rules (the owner's own files; agents follow them). If the owner's words ask
+  for something a rule forbids (a target it says never to contact, a channel it rules out), plan no steps and list
+  each one in `conflicts`, quoting the rule and the words: maind asks the owner, who changes one or the other. Only a
+  real contradiction, not a rule the work merely has to follow. Later plans see the owner's answer in the log: a
+  declined conflict card means stop (`done`).
 - Set `done` (and no steps) when the goal is met or no honest way is left; say which in the summary.
 - Set `waiting` (and no steps) when nothing more can be done until the owner answers cards or clears a flag. The run
   plans again as soon as they do.
@@ -409,6 +414,31 @@ def _core(b) -> str:
     return "\n\n".join(out) or "(none)"
 
 
+RULES_CHARS = 60_000
+
+
+def _dept_rules(b) -> str:
+    """The rules sections other agents read (the orchestrator's own rules aren't the departments'): for the first plan,
+    so a job whose words contradict a department's rule stops before it spends anything."""
+    out, size = [], 0
+    agents = {a.name for a in b.m.agent if a.name != b.m.brain.orchestrator}
+    for sec in b.m.section:
+        readers = set(sec.readers)
+        if sec.kind != "rules" or not (readers & agents or "*" in readers):
+            continue
+        for f in b.files(sec):
+            try:
+                text = f.read_text(errors="replace")
+            except OSError:
+                continue
+            if size + len(text) > RULES_CHARS:
+                out.append(f"### {sec.name}: {f.name} (not shown: over {RULES_CHARS} characters of rules in all)")
+                continue
+            size += len(text)
+            out.append(f"### {sec.name}: {f.name} (read by {', '.join(sorted(readers))})\n\n{text}")
+    return "\n\n".join(out)
+
+
 def system_prompt(b) -> str:
     orch = b.agent(b.m.brain.orchestrator)
     return PLANNER.format(orch=orch.name, brain=b.m.brain.name, charter=b.charter_path(orch).read_text(),
@@ -444,6 +474,9 @@ def _input(b, r: dict) -> str:
     log = "\n".join(json.dumps(e, ensure_ascii=False) for e in r["log"][-40:]) or "(nothing yet: this is the first plan)"
     asks = "\n".join(f"- {m['id']} from {m['from']} to {m['to']}: {m['question'][:600]}" for m in _asks(st, r)) or "(none)"
     parts = [f"Job: {r['job']}. Goal (the owner's words): \"{r['words']}\"", f"Left: {left}"]
+    rules = _dept_rules(b) if r["plans"] == 0 else ""
+    if rules:
+        parts.append(_data("The departments' rules: check the goal against them before planning", rules))
     if r.get("routine"):
         pb = playbook_path(b.state, r["job"])
         parts.append(_data("This routine's playbook, from earlier runs' reviews", pb.read_text()[:6500] if pb.exists() else "(none)"))
@@ -533,6 +566,18 @@ def plan_step(b, name: str, rid: str, model_obj=None) -> dict:
         qid = _flag_orchestrator(b, st, r, "plan", p.model_dump(), hits)
         return _hold(b, rid, f"the plan tripped the scan ({qid}): suspect means hold. Read it (maind show {qid}); "
                              f"clearing {orch} lets the run go on")
+    if p.conflicts and k == 1:  # the owner's words against a department's rule: the owner decides before any spend
+        ids = [st.propose({"kind": "conflict", "doer": "human", "origin": {"type": "maind", "job": name, "jobrun": rid},
+                           "text": f"Job {name}: a rule in {c.section} forbids what this run asks. Rule: “{c.rule}” · "
+                                   f"Your words: “{c.words}”",
+                           "why": "Approve when you have changed the rule or the job's words, or want the run to go on as "
+                                  "it is (the department may still refuse). Decline stops the run."})
+               for c in p.conflicts]
+        with _locked(b.state, rid) as r:
+            r["summary"] = p.summary
+            r.setdefault("cards", []).extend(ids)
+            r["log"].append({"event": "rule-conflict", "cards": ids, "at": now()})
+        return _hold(b, rid, f"a rule conflicts with this job's words: {', '.join(ids)}")
     with _locked(b.state, rid) as r:
         r["summary"] = p.summary
         room = r["limits"]["steps"] - r["steps_run"]

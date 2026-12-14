@@ -190,6 +190,7 @@ owner = "sales"
 # door = "send"
 # per_day = 5
 # hold_if = ["call", "meeting"]
+# allow_prices = ["$20 a month", "$50 once"]   # your own list prices only; any other amount still gets a card
 
 # Background work (DESIGN §6): each job has its own queue; one monitor per brain hands each queue its next
 # step as memory allows, each step in its own memory-capped systemd unit. All optional; these are the defaults.

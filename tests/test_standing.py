@@ -194,3 +194,26 @@ def test_a_sent_outreach_marks_its_crm_row(tmp_path, sends, capsys):
     status, when = con.execute("SELECT status, last_contacted FROM crm").fetchone()
     con.close()
     assert status == "contacted" and when and _card(b, aid)["delivery"]["crm"][0].startswith("crm: Globex Ltd marked")
+
+
+@pytest.mark.parametrize("body,why", [
+    ("Hi Sam,\n\nThe plan is $20 a month, or $50 once.\n\nAlex", None),
+    ("Hi Sam,\n\nYou pay $20 a month; the price stays.\n\nAlex", None),
+    ("Hi Sam,\n\nIt is $200 a month.\n\nAlex", "it mentions money beyond the rule's prices"),
+    ("Hi Sam,\n\n$20 a month, 20% off this week.\n\nAlex", "it mentions money beyond the rule's prices"),
+    ("Hi Sam,\n\n$20 a month, invoiced yearly.\n\nAlex", "it mentions money beyond the rule's prices"),
+    ("Hi Sam,\n\n$20 a month. I guarantee it works.\n\nAlex", "it makes or mentions a commitment"),
+])
+def test_allow_prices_lets_only_the_owners_own_prices_through(tmp_path, body, why):
+    b = _b(tmp_path, rules=ROUTINE + '        types = ["outreach"]\n        to = ["@client.test"]\n'
+                                      '        allow_prices = ["$20 a month", "$50 once"]\n')
+    assert standing.problems(b) == []
+    item = {"email": {**EMAIL, "type": "outreach", "body": body}, "tool": b.m.door[0].command}
+    assert standing._fits(b.m.standing[0], item, State(b.state)) == why
+    b.m.standing[0].allow_prices = []
+    assert standing._fits(b.m.standing[0], item, State(b.state)) is not None  # without the list, money is a card
+
+
+def test_allow_prices_takes_price_phrases_only(tmp_path):
+    b = _b(tmp_path, rules=ROUTINE + '        allow_prices = ["pricing", "10% discount"]\n')
+    assert len(standing.problems(b)) == 2

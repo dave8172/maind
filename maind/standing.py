@@ -14,8 +14,17 @@ from datetime import datetime
 from . import roles
 
 # Money and commitments always go on a card. Broad on purpose: a false match only costs a card.
-MONEY = re.compile(r"[$€£₹¥]\s?\d|\b\d[\d,.]*\s?(k|usd|eur|gbp|inr|dollars?|euros?|pounds|rupees?)\b|"
-                   r"\b(price|pricing|priced|invoice|quote|discount|payment|paid|pay|fee|fees|rate|rates|budget|cost|costs)\b", re.I)
+AMOUNT = r"[$€£₹¥]\s?\d|\b\d[\d,.]*\s?(k|usd|eur|gbp|inr|dollars?|euros?|pounds|rupees?)\b"
+DEAL = r"\b(invoice\w*|quote[sd]?|discount\w*|coupon\w*|promo\w*|payment\w*|paid)\b|\d\s?%"  # held even under allow_prices
+MONEY = re.compile(rf"{AMOUNT}|{DEAL}|\b(price|pricing|priced|pay|fee|fees|rate|rates|budget|cost|costs)\b", re.I)
+PRICED = re.compile(rf"{AMOUNT}|{DEAL}", re.I)  # with the rule's own prices taken out first
+
+
+def _without(text: str, phrases: list[str]) -> str:
+    """The text with the owner's listed price phrases taken out ("$20 a month" never matches inside "$200 a month")."""
+    for x in phrases:
+        text = re.sub(rf"(?<![\w.,]){re.escape(x)}(?![\w]|[.,]\d)", " ", text, flags=re.I)
+    return text
 COMMIT = re.compile(r"\b(guarantee\w*|contract\w*|agreement|agree|sign|signed|commit\w*|promise\w*|deadline\w*|"
                     r"refund\w*|deliver(ed|y)? by|by (monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|end of))\b", re.I)
 
@@ -31,6 +40,9 @@ def problems(b) -> list[str]:
             errs.append(f"standing {r.name}: door {r.door} isn't a mail door in this brain; standing rules cover mail only")
         if isinstance(r.to, list) and not all(re.fullmatch(r"[^@\s]+@[^@\s]+|@[^@\s]+", x) for x in r.to):
             errs.append(f"standing {r.name}: to lists addresses or \"@domain\" entries, or is \"known\"")
+        for x in r.allow_prices:
+            if not re.search(AMOUNT, x, re.I) or re.search(DEAL, x, re.I) or len(x) > 60:
+                errs.append(f"standing {r.name}: allow_prices takes exact price phrases with an amount (\"$20 a month\"), not {x!r}")
     return errs
 
 
@@ -61,8 +73,8 @@ def _fits(r, item: dict, st) -> str | None:
     elif not any(to == x.lower() or (x.startswith("@") and to.endswith(x.lower())) for x in r.to):
         return "a recipient it doesn't list"
     text = f"{e['subject']}\n{e['body']}"
-    if MONEY.search(text):
-        return "it mentions money"
+    if (PRICED.search(_without(text, r.allow_prices)) if r.allow_prices else MONEY.search(text)):
+        return "it mentions money" + (" beyond the rule's prices" if r.allow_prices else "")
     if COMMIT.search(text):
         return "it makes or mentions a commitment"
     for w in r.hold_if:

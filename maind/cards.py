@@ -19,7 +19,8 @@ import json
 CHOICES = ("approve", "later", "decline", "never")
 LABELS = {"approve": "Approve", "later": "Ask me later", "decline": "Decline", "never": "Never ask again"}
 KINDS = {"email": "email", "form": "form", "door": "door call", "writes": "brain writes", "learn": "standing rule",
-         "implication": "research implication", "reopen": "reopen a verdict", "action": "action"}
+         "implication": "research implication", "reopen": "reopen a verdict", "action": "action",
+         "conflict": "rule conflict"}
 BODY_MAX = 6000
 
 

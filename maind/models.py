@@ -180,9 +180,17 @@ class PlanStep(Strict):
                                description="ids of open asks (m-...) from this run that this step answers")
 
 
+class RuleConflict(Strict):
+    section: str = Field(max_length=40, description="the rules section the rule is in")
+    rule: str = Field(max_length=500, description="the rule, in its own words")
+    words: str = Field(max_length=500, description="the owner's words in this job that it contradicts")
+
+
 class RunPlan(Strict):
     """What the orchestrator returns when it plans a job run's next steps (DESIGN §6, background work)."""
     steps: list[PlanStep] = Field(default_factory=list, max_length=5, description="the next steps, run in this order")
+    conflicts: list[RuleConflict] = Field(default_factory=list, max_length=5, description=(
+        "the first plan only: each department rule the owner's words ask you to break; then no steps"))
     done: bool = Field(description="true when the goal is met or no honest way is left; then no steps")
     waiting: bool = Field(default=False, description="true when nothing more can be done until the owner answers "
                                                      "cards or clears a flag; then no steps. The run goes on when they do")
@@ -323,6 +331,10 @@ class Standing(Strict):
     per_day: int = Field(default=5, ge=1, le=50, description="sends under this rule in any 24 hours")
     hold_if: list[str] = Field(default_factory=list, description="words that put an email back on a card (money and "
                                                                    "commitment words always do)")
+    allow_prices: list[str] = Field(default_factory=list, max_length=20, description=(
+        'exact price phrases from the owner\'s own price list ("$20 a month"): an email quoting only these may go '
+        "under the rule. Any other amount, a quote, discount, invoice, payment or refund, or a commitment word, still "
+        "gets a card"))
 
 
 SIZE = r"^\d+(\.\d+)?[KMGT]?$"
